@@ -2,6 +2,68 @@ import Foundation
 import CoreLocation
 import SwiftUI
 
+enum AppStrings {
+    static var isJapanese: Bool {
+        Locale.preferredLanguages.first?.hasPrefix("ja") == true
+    }
+
+    static func greeting(hour: Int) -> String {
+        if hour >= 5 && hour < 10 {
+            return isJapanese ? "おはようございます" : "Good morning"
+        } else if hour >= 10 && hour < 18 {
+            return isJapanese ? "こんにちは" : "Hello"
+        } else {
+            return isJapanese ? "こんばんは" : "Good evening"
+        }
+    }
+
+    static var apps: String { isJapanese ? "アプリ" : "Apps" }
+    static var close: String { isJapanese ? "閉じる" : "Close" }
+    static var settings: String { isJapanese ? "設定" : "Settings" }
+    static var openAlarm: String { isJapanese ? "アラームを開く" : "Open alarm" }
+    static var tapForForecast: String { isJapanese ? "タップで7日間の予報" : "Tap for 7-day forecast" }
+    static var tapForCalendar: String { isJapanese ? "タップで7日間の予定" : "Tap for 7-day calendar" }
+    static var tapToExpand: String { isJapanese ? "タップで拡大" : "Tap to expand" }
+    static var nextEvent: String { isJapanese ? "次の予定" : "Next event" }
+    static var noEvents: String { isJapanese ? "予定はありません" : "No events" }
+    static var noEvents7Days: String { isJapanese ? "今後7日間の予定はありません" : "No events in the next 7 days" }
+    static var upcomingEvents: String { isJapanese ? "今後7日間の予定" : "Upcoming events" }
+    static var calendarPermissionRequired: String { isJapanese ? "カレンダーの許可が必要です" : "Calendar permission is required" }
+    static var loadingWeather: String { isJapanese ? "天気を取得中…" : "Loading weather…" }
+    static var unableToGetWeather: String { isJapanese ? "天気を取得できません" : "Unable to get weather" }
+    static var weatherNext24Hours: String { isJapanese ? "今後24時間の天気" : "Weather for the next 24 hours" }
+    static var forecast7Days: String { isJapanese ? "7日間の天気予報" : "7-day forecast" }
+    static var today: String { isJapanese ? "今日" : "Today" }
+    static var tomorrow: String { isJapanese ? "明日" : "Tomorrow" }
+    static var now: String { isJapanese ? "現在" : "Now" }
+    static var noTitle: String { isJapanese ? "(タイトルなし)" : "(No title)" }
+    static var allDay: String { isJapanese ? "終日" : "All day" }
+
+    // Timer & Stopwatch
+    static var timer: String { isJapanese ? "タイマー" : "Timer" }
+    static var stopwatch: String { isJapanese ? "ストップウォッチ" : "Stopwatch" }
+    static var start: String { isJapanese ? "開始" : "Start" }
+    static var pause: String { isJapanese ? "一時停止" : "Pause" }
+    static var resume: String { isJapanese ? "再開" : "Resume" }
+    static var stop: String { isJapanese ? "停止" : "Stop" }
+    static var reset: String { isJapanese ? "リセット" : "Reset" }
+    static var setTime: String { isJapanese ? "時間を設定" : "Set time" }
+    static var timerDuration: String { isJapanese ? "タイマーの時間" : "Timer duration" }
+    static var set: String { isJapanese ? "セット" : "Set" }
+    static var cancel: String { isJapanese ? "キャンセル" : "Cancel" }
+    static var hoursUnit: String { isJapanese ? "時間" : "Hours" }
+    static var minutesUnit: String { isJapanese ? "分" : "Minutes" }
+    static var secondsUnit: String { isJapanese ? "秒" : "Seconds" }
+
+    static func minutesPreset(_ m: Int) -> String {
+        isJapanese ? "\(m)分" : "\(m) min"
+    }
+
+    static func highLow(high: Int, low: Int) -> String {
+        isJapanese ? "最高 \(high)°C / 最低 \(low)°C" : "High \(high)°C / Low \(low)°C"
+    }
+}
+
 enum WeatherCondition: String {
     case clear, partlyCloudy, cloudy, fog, drizzle, rain, snow, storm
 
@@ -29,28 +91,29 @@ enum WeatherCondition: String {
     }
 
     var label: String {
+        let ja = AppStrings.isJapanese
         switch self {
-        case .clear: return "Sunny"
-        case .partlyCloudy: return "Partly cloudy"
-        case .cloudy: return "Cloudy"
-        case .fog: return "Fog"
-        case .drizzle: return "Drizzle"
-        case .rain: return "Rain"
-        case .snow: return "Snow"
-        case .storm: return "Thunderstorm"
+        case .clear: return ja ? "晴れ" : "Sunny"
+        case .partlyCloudy: return ja ? "晴れ時々くもり" : "Partly cloudy"
+        case .cloudy: return ja ? "くもり" : "Cloudy"
+        case .fog: return ja ? "霧" : "Fog"
+        case .drizzle: return ja ? "霧雨" : "Drizzle"
+        case .rain: return ja ? "雨" : "Rain"
+        case .snow: return ja ? "雪" : "Snow"
+        case .storm: return ja ? "雷雨" : "Thunderstorm"
         }
     }
 
-    func symbolName(isDay: Bool) -> String {
+    func emoji(isDay: Bool) -> String {
         switch self {
-        case .clear: return isDay ? "sun.max.fill" : "moon.stars.fill"
-        case .partlyCloudy: return isDay ? "cloud.sun.fill" : "cloud.moon.fill"
-        case .cloudy: return "cloud.fill"
-        case .fog: return "cloud.fog.fill"
-        case .drizzle: return "cloud.drizzle.fill"
-        case .rain: return "cloud.rain.fill"
-        case .snow: return "cloud.snow.fill"
-        case .storm: return "cloud.bolt.rain.fill"
+        case .clear: return isDay ? "☀️" : "🌙"
+        case .partlyCloudy: return "🌤"
+        case .cloudy: return "☁️"
+        case .fog: return "🌫"
+        case .drizzle: return "🌦"
+        case .rain: return "🌧"
+        case .snow: return "❄️"
+        case .storm: return "⛈"
         }
     }
 }
@@ -86,7 +149,7 @@ struct WeatherData {
 @MainActor
 final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var weather: WeatherData?
-    @Published var statusMessage: String = "Loading weather..."
+    @Published var statusMessage: String = AppStrings.loadingWeather
 
     private let locationManager = CLLocationManager()
     private var hasFetched = false
@@ -153,10 +216,17 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
             var hourlyList: [HourForecast] = []
             for i in startIndex..<endIndex {
                 let rawTime = decoded.hourly.time[i]
-                let hourStr = rawTime.count >= 16 ? String(rawTime.suffix(5)) : rawTime
+                let hourNum = Int(rawTime.dropFirst(11).prefix(2)) ?? 0
+                let hourLabel: String
+                if i == startIndex {
+                    hourLabel = AppStrings.now
+                } else {
+                    hourLabel = AppStrings.isJapanese ? "\(hourNum)時" : "\(hourNum):00"
+                }
+
                 hourlyList.append(
                     HourForecast(
-                        timeLabel: hourStr,
+                        timeLabel: hourLabel,
                         temperature: Int(decoded.hourly.temperature_2m[i].rounded()),
                         condition: WeatherCondition.from(wmoCode: decoded.hourly.weather_code[i]),
                         precipitationProbability: decoded.hourly.precipitation_probability[i],
@@ -168,15 +238,15 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
             let inputFmt = DateFormatter()
             inputFmt.dateFormat = "yyyy-MM-dd"
             let outFmt = DateFormatter()
-            outFmt.dateFormat = "M/d(E)"
+            outFmt.dateFormat = AppStrings.isJapanese ? "M月d日 (E)" : "MMM d (EEE)"
 
             var dailyList: [DayForecast] = []
             for i in 0..<decoded.daily.time.count {
                 let label: String
                 if i == 0 {
-                    label = "Today"
+                    label = AppStrings.today
                 } else if i == 1 {
-                    label = "Tomorrow"
+                    label = AppStrings.tomorrow
                 } else if let date = inputFmt.date(from: decoded.daily.time[i]) {
                     label = outFmt.string(from: date)
                 } else {
@@ -204,7 +274,7 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
                 daily: dailyList
             )
         } catch {
-            self.statusMessage = "Unable to get weather"
+            self.statusMessage = AppStrings.unableToGetWeather
         }
     }
 }
