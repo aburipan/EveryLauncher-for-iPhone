@@ -3,9 +3,9 @@ import UIKit
 import EventKit
 import AudioToolbox
 
-// MARK: - Glass Card Modifier
+// MARK: - Glass Card Modifier (Android版 UiColors準拠: argb(38,255,255,255) + stroke argb(51,255,255,255))
 struct GlassCardStyle: ViewModifier {
-    var cornerRadius: CGFloat = 24
+    var cornerRadius: CGFloat = 28
     var highlightColor: Color = .clear
 
     func body(content: Content) -> some View {
@@ -14,22 +14,49 @@ struct GlassCardStyle: ViewModifier {
                 ZStack {
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(.ultraThinMaterial)
-                        .opacity(0.55)
+                        .opacity(0.45)
                     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .fill(highlightColor == .clear ? Color.white.opacity(0.08) : highlightColor.opacity(0.32))
+                        .fill(highlightColor == .clear ? Color.white.opacity(0.15) : highlightColor.opacity(0.45))
                 }
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                    .stroke(Color.white.opacity(0.20), lineWidth: 1)
             )
-            .shadow(color: .black.opacity(0.20), radius: 12, x: 0, y: 6)
     }
 }
 
 extension View {
-    func glassCard(cornerRadius: CGFloat = 24, highlight: Color = .clear) -> some View {
+    func glassCard(cornerRadius: CGFloat = 28, highlight: Color = .clear) -> some View {
         modifier(GlassCardStyle(cornerRadius: cornerRadius, highlightColor: highlight))
+    }
+}
+
+// MARK: - Pill Button Style (Android版 LauncherActivity.pill準拠)
+struct LauncherPillStyle: ButtonStyle {
+    enum Mode { case standard, primary, compact }
+    var mode: Mode = .standard
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isPrimary = mode == .primary
+        let hPad: CGFloat = mode == .primary ? 36 : (mode == .compact ? 18 : 24)
+        let vPad: CGFloat = mode == .primary ? 14 : (mode == .compact ? 8 : 12)
+        let fontSize: CGFloat = mode == .primary ? 22 : (mode == .compact ? 13 : 16)
+
+        configuration.label
+            .font(.system(size: fontSize, weight: .medium))
+            .foregroundColor(isPrimary ? Color(red: 24/255, green: 48/255, blue: 16/255) : .white)
+            .padding(.horizontal, hPad)
+            .padding(.vertical, vPad)
+            .background(
+                Capsule()
+                    .fill(isPrimary ? Color.white.opacity(0.95) : Color.white.opacity(0.16))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.22), lineWidth: 1)
+            )
+            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
     }
 }
 
@@ -85,10 +112,12 @@ final class CalendarViewModel: ObservableObject {
         allDayFmt.dateFormat = "M/d(E)"
 
         self.events = ekEvents.prefix(20).map { ev in
-            let label = ev.isAllDay ? "\(allDayFmt.string(from: ev.startDate)) · All day" : timedFmt.string(from: ev.startDate)
+            let label = ev.isAllDay
+                ? "\(allDayFmt.string(from: ev.startDate)) \(AppStrings.allDay)"
+                : timedFmt.string(from: ev.startDate)
             return CalendarEventItem(
                 id: ev.eventIdentifier ?? UUID().uuidString,
-                title: ev.title?.isEmpty == false ? ev.title! : "(No title)",
+                title: ev.title?.isEmpty == false ? ev.title! : AppStrings.noTitle,
                 timeLabel: label,
                 isAllDay: ev.isAllDay
             )
@@ -96,17 +125,145 @@ final class CalendarViewModel: ObservableObject {
     }
 }
 
+// MARK: - Timer & Stopwatch Controller (Android版 TimerController完全再現)
+@MainActor
+final class TimerControllerModel: ObservableObject {
+    enum TimerState { case idle, running, paused, done }
+
+    @Published var timerState: TimerState = .idle
+    @Published var timerDurationSeconds: Int = 300
+    @Published var timerRemainingSeconds: Int = 300
+
+    @Published var stopwatchRunning: Bool = false
+    @Published var stopwatchTenths: Int = 0
+
+    @Published var showDurationPicker: Bool = false
+    @Published var pickerHours: Int = 0
+    @Published var pickerMinutes: Int = 5
+    @Published var pickerSeconds: Int = 0
+
+    private var subTick = 0
+    private var alarmTick = 0
+
+    func tickTenth() {
+        if stopwatchRunning {
+            stopwatchTenths += 1
+        }
+        subTick += 1
+        if subTick >= 10 {
+            subTick = 0
+            if timerState == .running && timerRemainingSeconds > 0 {
+                timerRemainingSeconds -= 1
+                if timerRemainingSeconds == 0 {
+                    timerState = .done
+                    alarmTick = 0
+                    AudioServicesPlaySystemSound(1005)
+                }
+            } else if timerState == .done {
+                alarmTick += 1
+                if alarmTick % 2 == 0 && alarmTick <= 60 {
+                    AudioServicesPlaySystemSound(1005)
+                }
+            }
+        }
+    }
+
+    func openPicker() {
+        let total = timerState == .idle ? timerDurationSeconds : timerRemainingSeconds
+        pickerHours = total / 3600
+        pickerMinutes = (total % 3600) / 60
+        pickerSeconds = total % 60
+        showDurationPicker = true
+    }
+
+    func applyPickerDuration(startImmediately: Bool) {
+        let total = max(1, pickerHours * 3600 + pickerMinutes * 60 + pickerSeconds)
+        setPreset(seconds: total, startImmediately: startImmediately)
+        showDurationPicker = false
+    }
+
+    func setPreset(seconds: Int, startImmediately: Bool = false) {
+        timerDurationSeconds = seconds
+        timerRemainingSeconds = seconds
+        timerState = startImmediately ? .running : .idle
+    }
+
+    func primaryAction() {
+        switch timerState {
+        case .idle, .paused:
+            if timerRemainingSeconds > 0 {
+                timerState = .running
+            }
+        case .running:
+            timerState = .paused
+        case .done:
+            stopAndReset()
+        }
+    }
+
+    func secondaryAction() {
+        stopAndReset()
+    }
+
+    func stopAndReset() {
+        timerState = .idle
+        timerRemainingSeconds = timerDurationSeconds
+    }
+
+    func toggleStopwatch() {
+        stopwatchRunning.toggle()
+    }
+
+    func resetStopwatch() {
+        stopwatchRunning = false
+        stopwatchTenths = 0
+    }
+
+    func formatTimer() -> String {
+        let total = timerRemainingSeconds
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d", h, m, s)
+        }
+        return String(format: "%d:%02d", m, s)
+    }
+
+    func formatStopwatch() -> String {
+        let totalSec = stopwatchTenths / 10
+        let t = stopwatchTenths % 10
+        let h = totalSec / 3600
+        let m = (totalSec % 3600) / 60
+        let s = totalSec % 60
+        if h > 0 {
+            return String(format: "%d:%02d:%02d.%d", h, m, s, t)
+        }
+        return String(format: "%d:%02d.%d", m, s, t)
+    }
+}
+
+// MARK: - Active Fullscreen Overlay Types (Android版 showOverlay / closeExpanded再現)
+enum ActiveOverlay: Equatable {
+    case clock
+    case forecast7Days
+    case expandedStopwatch
+    case expandedTimer
+}
+
 // MARK: - Main Content View
 struct ContentView: View {
     @StateObject private var weatherVM = WeatherViewModel()
     @StateObject private var calendarVM = CalendarViewModel()
+    @StateObject private var timerModel = TimerControllerModel()
 
+    // Android版準拠ページ順: 0=Home, 1=Calendar, 2=Tools(Stopwatch/Timer), 3=24h Forecast
     @State private var currentPage = 0
     @State private var now = Date()
-    @State private var isClockExpanded = false
+    @State private var activeOverlay: ActiveOverlay? = nil
     @State private var showAppLauncher = false
 
-    private let clockTimer = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+    private let fastTimer = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
     private var currentHour: Int {
         Calendar.current.component(.hour, from: now)
@@ -119,49 +276,89 @@ struct ContentView: View {
                 hour: currentHour
             )
 
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 TabView(selection: $currentPage) {
                     HomePageView(
                         now: now,
-                        isExpanded: $isClockExpanded,
                         weatherVM: weatherVM,
                         calendarVM: calendarVM,
-                        onOpenForecast: { withAnimation { currentPage = 1 } },
-                        onOpenCalendar: { withAnimation { currentPage = 2 } },
-                        onOpenApps: { showAppLauncher = true }
+                        onOpenClock: {
+                            withAnimation(.easeOut(duration: 0.28)) { activeOverlay = .clock }
+                        },
+                        onOpenForecast: {
+                            withAnimation(.easeOut(duration: 0.28)) { activeOverlay = .forecast7Days }
+                        },
+                        onOpenCalendar: {
+                            withAnimation { currentPage = 1 }
+                        },
+                        onOpenApps: {
+                            showAppLauncher = true
+                        }
                     )
                     .tag(0)
 
-                    ForecastPageView(weatherVM: weatherVM)
+                    CalendarPageView(calendarVM: calendarVM)
                         .tag(1)
 
-                    CalendarPageView(calendarVM: calendarVM)
-                        .tag(2)
+                    ToolsPageView(
+                        timerModel: timerModel,
+                        onExpandStopwatch: {
+                            withAnimation(.easeOut(duration: 0.28)) { activeOverlay = .expandedStopwatch }
+                        },
+                        onExpandTimer: {
+                            withAnimation(.easeOut(duration: 0.28)) { activeOverlay = .expandedTimer }
+                        }
+                    )
+                    .tag(2)
 
-                    ToolsPageView()
+                    ForecastHourlyPageView(weatherVM: weatherVM)
                         .tag(3)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                .opacity(activeOverlay == nil ? 1 : 0)
 
-                // Page Indicator Dots
+                // Page Indicator Dots (Android版 LauncherActivity.updateDots準拠)
                 HStack(spacing: 8) {
                     ForEach(0..<4, id: \.self) { index in
                         Capsule()
                             .fill(currentPage == index ? Color.white : Color.white.opacity(0.35))
-                            .frame(width: currentPage == index ? 22 : 7, height: 7)
+                            .frame(width: currentPage == index ? 22 : 8, height: 8)
                             .animation(.easeInOut(duration: 0.2), value: currentPage)
                     }
                 }
-                .padding(.bottom, 10)
+                .padding(.bottom, 14)
+                .opacity(activeOverlay == nil ? 1 : 0)
             }
             .padding(.horizontal, 20)
             .padding(.top, 12)
+
+            // Fullscreen Overlay (Android版 LauncherActivity.showOverlay + Closeピルボタン)
+            if let overlay = activeOverlay {
+                OverlayContainerView(
+                    overlay: overlay,
+                    now: now,
+                    weatherVM: weatherVM,
+                    timerModel: timerModel,
+                    onClose: {
+                        withAnimation(.easeIn(duration: 0.22)) {
+                            activeOverlay = nil
+                        }
+                    }
+                )
+                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+                .zIndex(10)
+            }
         }
         .sheet(isPresented: $showAppLauncher) {
             AppLauncherSheet()
         }
-        .onReceive(clockTimer) { date in
+        .sheet(isPresented: $timerModel.showDurationPicker) {
+            TimerDurationPickerSheet(timerModel: timerModel)
+                .presentationDetents([.medium])
+        }
+        .onReceive(fastTimer) { date in
             now = date
+            timerModel.tickTenth()
         }
         .onAppear {
             weatherVM.start()
@@ -170,33 +367,258 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Page 0: Home Page
+// MARK: - Fullscreen Overlay View
+struct OverlayContainerView: View {
+    let overlay: ActiveOverlay
+    let now: Date
+    @ObservedObject var weatherVM: WeatherViewModel
+    @ObservedObject var timerModel: TimerControllerModel
+    let onClose: () -> Void
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(0.38)
+                .ignoresSafeArea()
+
+            VStack {
+                Spacer()
+                switch overlay {
+                case .clock:
+                    ExpandedClockContent(now: now)
+                case .forecast7Days:
+                    Expanded7DayForecastContent(weatherVM: weatherVM)
+                case .expandedStopwatch:
+                    ExpandedStopwatchContent(timerModel: timerModel)
+                case .expandedTimer:
+                    ExpandedTimerContent(timerModel: timerModel)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 64)
+            .padding(.bottom, 24)
+
+            Button(AppStrings.close) {
+                onClose()
+            }
+            .buttonStyle(LauncherPillStyle(mode: .standard))
+            .padding(.top, 24)
+            .padding(.trailing, 24)
+        }
+    }
+}
+
+struct ExpandedClockContent: View {
+    let now: Date
+
+    private var timeStr: String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "H:mm"
+        return fmt.string(from: now)
+    }
+
+    private var dateStr: String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = AppStrings.isJapanese ? "yyyy年M月d日 EEEE" : "EEEE, MMMM d, yyyy"
+        return fmt.string(from: now)
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(timeStr)
+                .font(.system(size: 132, weight: .ultraLight))
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .monospacedDigit()
+                .foregroundColor(.white)
+
+            Text(dateStr)
+                .font(.system(size: 26, weight: .light))
+                .foregroundColor(.white.opacity(0.9))
+        }
+    }
+}
+
+struct Expanded7DayForecastContent: View {
+    @ObservedObject var weatherVM: WeatherViewModel
+
+    var body: some View {
+        VStack(spacing: 20) {
+            Text(AppStrings.forecast7Days)
+                .font(.system(size: 24, weight: .medium))
+                .foregroundColor(.white)
+
+            if let w = weatherVM.weather, !w.daily.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(Array(w.daily.enumerated()), id: \.element.id) { index, day in
+                            VStack(spacing: 10) {
+                                Text(day.dateLabel)
+                                    .font(.system(size: 17, weight: .medium))
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+
+                                Text(day.condition.emoji(isDay: true))
+                                    .font(.system(size: 38))
+
+                                Text(day.condition.label)
+                                    .font(.system(size: 13))
+                                    .foregroundColor(.white.opacity(0.85))
+                                    .lineLimit(1)
+
+                                Text("\(day.highTemp)°C")
+                                    .font(.system(size: 28, weight: .light))
+                                    .foregroundColor(.white)
+
+                                Text("\(day.lowTemp)°C")
+                                    .font(.system(size: 20, weight: .light))
+                                    .foregroundColor(.white.opacity(0.75))
+
+                                Text("💧\(day.precipitationProbability)%")
+                                    .font(.system(size: 14))
+                                    .foregroundColor(.white.opacity(0.85))
+                            }
+                            .padding(.vertical, 20)
+                            .padding(.horizontal, 12)
+                            .frame(width: 118)
+                            .glassCard(
+                                cornerRadius: 24,
+                                highlight: index == 0 ? Color.white.opacity(0.28) : .clear
+                            )
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+            } else {
+                Text(weatherVM.statusMessage)
+                    .font(.system(size: 20, weight: .light))
+                    .foregroundColor(.white.opacity(0.85))
+            }
+        }
+    }
+}
+
+struct ExpandedStopwatchContent: View {
+    @ObservedObject var timerModel: TimerControllerModel
+
+    var body: some View {
+        VStack(spacing: 28) {
+            Text(AppStrings.stopwatch)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundColor(.white.opacity(0.85))
+
+            Text(timerModel.formatStopwatch())
+                .font(.system(size: 104, weight: .ultraLight))
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .monospacedDigit()
+                .foregroundColor(.white)
+
+            HStack(spacing: 16) {
+                Button(timerModel.stopwatchRunning ? AppStrings.pause : AppStrings.start) {
+                    timerModel.toggleStopwatch()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .primary))
+
+                Button(AppStrings.reset) {
+                    timerModel.resetStopwatch()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .standard))
+            }
+        }
+    }
+}
+
+struct ExpandedTimerContent: View {
+    @ObservedObject var timerModel: TimerControllerModel
+
+    private let alertColor = Color(red: 138/255, green: 128/255, blue: 1.0)
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text(AppStrings.timer)
+                .font(.system(size: 20, weight: .medium))
+                .foregroundColor(.white.opacity(0.85))
+
+            Text(timerModel.formatTimer())
+                .font(.system(size: 104, weight: .ultraLight))
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .monospacedDigit()
+                .foregroundColor(timerModel.timerState == .done ? alertColor : .white)
+                .onTapGesture {
+                    timerModel.openPicker()
+                }
+
+            HStack(spacing: 16) {
+                Button(primaryButtonLabel) {
+                    timerModel.primaryAction()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .primary))
+
+                Button(secondaryButtonLabel) {
+                    timerModel.secondaryAction()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .standard))
+            }
+
+            // 拡大画面のプリセット: 1分, 3分, 5分, 10分 + 時間を設定
+            HStack(spacing: 10) {
+                ForEach([1, 3, 5, 10], id: \.self) { min in
+                    Button(AppStrings.minutesPreset(min)) {
+                        timerModel.setPreset(seconds: min * 60)
+                    }
+                    .buttonStyle(LauncherPillStyle(mode: .compact))
+                }
+
+                Button(AppStrings.setTime) {
+                    timerModel.openPicker()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .compact))
+            }
+        }
+    }
+
+    private var primaryButtonLabel: String {
+        switch timerModel.timerState {
+        case .idle: return AppStrings.start
+        case .running: return AppStrings.pause
+        case .paused: return AppStrings.resume
+        case .done: return AppStrings.stop
+        }
+    }
+
+    private var secondaryButtonLabel: String {
+        timerModel.timerState == .running ? AppStrings.stop : AppStrings.reset
+    }
+}
+
+// MARK: - Page 0: Home Page (Android版 HomePage.java 完全再現)
 struct HomePageView: View {
     let now: Date
-    @Binding var isExpanded: Bool
     @ObservedObject var weatherVM: WeatherViewModel
     @ObservedObject var calendarVM: CalendarViewModel
 
+    let onOpenClock: () -> Void
     let onOpenForecast: () -> Void
     let onOpenCalendar: () -> Void
     let onOpenApps: () -> Void
 
     private var greeting: String {
         let h = Calendar.current.component(.hour, from: now)
-        if h >= 5 && h < 11 { return "Good morning" }
-        if h >= 11 && h < 17 { return "Hello" }
-        return "Good evening"
+        return AppStrings.greeting(hour: h)
     }
 
     private var timeString: String {
         let fmt = DateFormatter()
-        fmt.dateFormat = isExpanded ? "H:mm:ss" : "H:mm"
+        fmt.dateFormat = "H:mm"
         return fmt.string(from: now)
     }
 
     private var dateString: String {
         let fmt = DateFormatter()
-        fmt.dateFormat = "EEEE, MMMM d, yyyy"
+        fmt.dateFormat = AppStrings.isJapanese ? "yyyy年M月d日 EEEE" : "EEEE, MMMM d, yyyy"
         return fmt.string(from: now)
     }
 
@@ -205,18 +627,18 @@ struct HomePageView: View {
             let isLandscape = geo.size.width > geo.size.height
             Group {
                 if isLandscape {
-                    HStack(spacing: 24) {
-                        clockSection
+                    HStack(alignment: .center, spacing: 28) {
+                        clockColumn
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        infoSection
+                        infoColumn
                             .frame(maxWidth: .infinity)
                     }
                 } else {
-                    VStack(spacing: 20) {
-                        Spacer(minLength: 8)
-                        clockSection
-                        infoSection
-                        Spacer(minLength: 8)
+                    VStack(alignment: .leading, spacing: 22) {
+                        Spacer(minLength: 4)
+                        clockColumn
+                        infoColumn
+                        Spacer(minLength: 4)
                     }
                 }
             }
@@ -224,396 +646,435 @@ struct HomePageView: View {
         }
     }
 
-    private var clockSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(greeting)
-                .font(.system(size: 20, weight: .medium))
-                .foregroundColor(.white.opacity(0.85))
+    // 左カラム: 挨拶 + 巨大時計 + 日付（タップで全画面時計）＋ 下部に「アプリ」ピルボタン
+    private var clockColumn: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(greeting)
+                    .font(.system(size: 20, weight: .light))
+                    .foregroundColor(.white.opacity(0.85))
+                    .shadow(color: .black.opacity(0.45), radius: 6, x: 0, y: 1)
 
-            Text(timeString)
-                .font(.system(size: isExpanded ? 64 : 84, weight: .ultraLight))
-                .monospacedDigit()
-                .foregroundColor(.white)
-                .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
-                .onTapGesture {
-                    withAnimation(.spring(response: 0.3)) {
-                        isExpanded.toggle()
-                    }
-                }
-
-            Text(dateString)
-                .font(.system(size: 17, weight: .regular))
-                .foregroundColor(.white.opacity(0.85))
-
-            Text("Tap clock to expand")
-                .font(.caption)
-                .foregroundColor(.white.opacity(0.5))
-                .padding(.top, 2)
-        }
-    }
-
-    private var infoSection: some View {
-        VStack(spacing: 14) {
-            // Weather Card
-            Button(action: onOpenForecast) {
-                HStack(spacing: 16) {
-                    if let w = weatherVM.weather {
-                        Image(systemName: w.condition.symbolName(isDay: w.isDay))
-                            .font(.system(size: 36))
-                            .symbolRenderingMode(.multicolor)
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text("\(w.currentTemp)°")
-                                    .font(.system(size: 32, weight: .light))
-                                Text(w.condition.label)
-                                    .font(.headline)
-                            }
-                            Text("High \(w.todayHigh)°C / Low \(w.todayLow)°C")
-                                .font(.subheadline)
-                                .foregroundColor(.white.opacity(0.8))
-                        }
-                    } else {
-                        Image(systemName: "cloud.sun")
-                            .font(.system(size: 30))
-                        Text(weatherVM.statusMessage)
-                            .font(.subheadline)
-                    }
-                    Spacer()
-                    Text("7-day >")
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.65))
-                }
-                .foregroundColor(.white)
-                .padding(18)
-                .glassCard()
-            }
-            .buttonStyle(.plain)
-
-            // Next Calendar Event Card
-            Button(action: onOpenCalendar) {
-                HStack(spacing: 14) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 24))
-                        .foregroundColor(.white.opacity(0.9))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Next event")
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.7))
-
-                        if let next = calendarVM.events.first {
-                            Text(next.title)
-                                .font(.headline)
-                                .lineLimit(1)
-                            Text(next.timeLabel)
-                                .font(.subheadline)
-                                .foregroundColor(.white.opacity(0.8))
-                        } else {
-                            Text(calendarVM.permissionGranted ? "No upcoming events" : "Calendar permission required")
-                                .font(.subheadline)
-                                .foregroundColor(.white.opacity(0.85))
-                        }
-                    }
-                    Spacer()
-                    Text("7-day >")
-                        .font(.caption)
-                        .foregroundColor(.white.opacity(0.65))
-                }
-                .foregroundColor(.white)
-                .padding(18)
-                .glassCard()
-            }
-            .buttonStyle(.plain)
-
-            // Bottom Apps Pill Button
-            HStack {
-                Button(action: onOpenApps) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "square.grid.2x2.fill")
-                        Text("Apps")
-                            .fontWeight(.semibold)
-                    }
-                    .foregroundColor(.black.opacity(0.85))
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
-                    .background(Capsule().fill(Color.white.opacity(0.92)))
-                }
-                Spacer()
-            }
-            .padding(.top, 4)
-        }
-    }
-}
-
-// MARK: - Page 1: Forecast Page
-struct ForecastPageView: View {
-    @ObservedObject var weatherVM: WeatherViewModel
-
-    var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Weather for the next 24 hours")
-                    .font(.headline)
+                Text(timeString)
+                    .font(.system(size: 112, weight: .ultraLight))
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                    .monospacedDigit()
                     .foregroundColor(.white)
+                    .shadow(color: .black.opacity(0.45), radius: 6, x: 0, y: 1)
 
-                if let w = weatherVM.weather {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
-                            ForEach(w.hourly) { item in
-                                VStack(spacing: 10) {
-                                    Text(item.timeLabel)
-                                        .font(.caption)
-                                        .foregroundColor(.white.opacity(0.8))
-                                    Image(systemName: item.condition.symbolName(isDay: item.isDay))
-                                        .font(.title2)
-                                        .symbolRenderingMode(.multicolor)
-                                    Text("\(item.temperature)°")
-                                        .font(.headline)
-                                        .foregroundColor(.white)
-                                    Text("\(item.precipitationProbability)%")
-                                        .font(.caption2)
-                                        .foregroundColor(.cyan.opacity(0.9))
-                                }
-                                .frame(width: 68, height: 126)
-                                .glassCard(cornerRadius: 18)
-                            }
-                        }
-                    }
-
-                    Text("7-day forecast")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                        .padding(.top, 6)
-
-                    VStack(spacing: 10) {
-                        ForEach(w.daily) { day in
-                            HStack {
-                                Text(day.dateLabel)
-                                    .font(.subheadline.weight(.medium))
-                                    .frame(width: 95, alignment: .leading)
-
-                                Image(systemName: day.condition.symbolName(isDay: true))
-                                    .symbolRenderingMode(.multicolor)
-                                    .frame(width: 32)
-
-                                Text("\(day.precipitationProbability)%")
-                                    .font(.caption)
-                                    .foregroundColor(.cyan.opacity(0.9))
-                                    .frame(width: 44, alignment: .trailing)
-
-                                Spacer()
-
-                                Text("\(day.lowTemp)° / \(day.highTemp)°")
-                                    .font(.subheadline.weight(.semibold))
-                            }
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .glassCard(cornerRadius: 16)
-                        }
-                    }
-                } else {
-                    Text(weatherVM.statusMessage)
-                        .foregroundColor(.white.opacity(0.8))
-                        .padding()
-                        .glassCard()
-                }
+                Text(dateString)
+                    .font(.system(size: 24, weight: .light))
+                    .foregroundColor(.white.opacity(0.9))
+                    .shadow(color: .black.opacity(0.45), radius: 6, x: 0, y: 1)
             }
-            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onOpenClock)
+
+            Button(AppStrings.apps) {
+                onOpenApps()
+            }
+            .buttonStyle(LauncherPillStyle(mode: .standard))
+            .padding(.top, 26)
+        }
+    }
+
+    // 右カラム: 天気グラスカード + 次の予定グラスカード
+    private var infoColumn: some View {
+        VStack(spacing: 16) {
+            // 天気カード
+            Button(action: onOpenForecast) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let w = weatherVM.weather {
+                        HStack(alignment: .center, spacing: 12) {
+                            Text(w.condition.emoji(isDay: w.isDay))
+                                .font(.system(size: 48))
+
+                            Text("\(w.currentTemp)°C")
+                                .font(.system(size: 54, weight: .ultraLight))
+                                .foregroundColor(.white)
+
+                            Text(w.condition.label)
+                                .font(.system(size: 18, weight: .light))
+                                .foregroundColor(.white.opacity(0.9))
+                        }
+
+                        Text(AppStrings.highLow(high: w.todayHigh, low: w.todayLow))
+                            .font(.system(size: 17, weight: .light))
+                            .foregroundColor(.white.opacity(0.85))
+                    } else {
+                        Text(weatherVM.statusMessage)
+                            .font(.system(size: 18, weight: .light))
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+
+                    Text(AppStrings.tapForForecast)
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundColor(.white.opacity(0.55))
+                        .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(22)
+                .glassCard(cornerRadius: 28)
+            }
+            .buttonStyle(.plain)
+
+            // 次の予定カード
+            Button(action: onOpenCalendar) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(AppStrings.nextEvent)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.white.opacity(0.8))
+
+                    if let next = calendarVM.events.first {
+                        Text("\(next.timeLabel)\n\(next.title)")
+                            .font(.system(size: 19, weight: .light))
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    } else {
+                        Text(calendarVM.permissionGranted ? AppStrings.noEvents : AppStrings.calendarPermissionRequired)
+                            .font(.system(size: 19, weight: .light))
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+
+                    Text(AppStrings.tapForCalendar)
+                        .font(.system(size: 12, weight: .light))
+                        .foregroundColor(.white.opacity(0.55))
+                        .padding(.top, 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(22)
+                .glassCard(cornerRadius: 28)
+            }
+            .buttonStyle(.plain)
         }
     }
 }
 
-// MARK: - Page 2: Calendar Page
+// MARK: - Page 1: Calendar Page (Android版 CalendarScreen.java)
 struct CalendarPageView: View {
     @ObservedObject var calendarVM: CalendarViewModel
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Upcoming events")
-                    .font(.title3.weight(.semibold))
+                Text(AppStrings.upcomingEvents)
+                    .font(.system(size: 28, weight: .light))
                     .foregroundColor(.white)
+                    .padding(.bottom, 4)
 
                 if calendarVM.events.isEmpty {
-                    Text(calendarVM.permissionGranted ? "No events in the next 7 days" : "Calendar permission is required")
+                    Text(calendarVM.permissionGranted ? AppStrings.noEvents7Days : AppStrings.calendarPermissionRequired)
+                        .font(.system(size: 20, weight: .light))
                         .foregroundColor(.white.opacity(0.8))
-                        .padding(20)
+                        .padding(24)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassCard()
+                        .glassCard(cornerRadius: 20)
                 } else {
                     ForEach(calendarVM.events) { event in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(event.title)
-                                .font(.headline)
-                                .foregroundColor(.white)
+                        HStack(spacing: 16) {
                             Text(event.timeLabel)
-                                .font(.subheadline)
-                                .foregroundColor(.white.opacity(0.75))
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundColor(.white.opacity(0.85))
+                                .frame(minWidth: 140, alignment: .leading)
+
+                            Text(event.title)
+                                .font(.system(size: 19, weight: .light))
+                                .foregroundColor(.white)
+                                .lineLimit(2)
+
+                            Spacer()
                         }
-                        .padding(16)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassCard(cornerRadius: 18)
+                        .padding(20)
+                        .glassCard(cornerRadius: 20)
                     }
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.top, 16)
+            .padding(.bottom, 24)
         }
     }
 }
 
-// MARK: - Page 3: Timer & Stopwatch Tools
+// MARK: - Page 2: Tools Page (Android版 TimerController.createToolsPage)
 struct ToolsPageView: View {
-    @State private var remainingSeconds: Int = 300
-    @State private var initialSeconds: Int = 300
-    @State private var timerRunning = false
-    @State private var timerDone = false
+    @ObservedObject var timerModel: TimerControllerModel
+    let onExpandStopwatch: () -> Void
+    let onExpandTimer: () -> Void
 
-    @State private var swTenths: Int = 0
-    @State private var swRunning = false
-
-    private let tick = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
-    @State private var subTickCount = 0
+    private let alertColor = Color(red: 138/255, green: 128/255, blue: 1.0)
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            VStack(spacing: 18) {
+                if isLandscape {
+                    HStack(spacing: 18) {
+                        stopwatchCard
+                        timerCard
+                    }
+                } else {
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 18) {
+                            stopwatchCard
+                            timerCard
+                        }
+                    }
+                }
+
+                // 下部の「アラームを開く」ピルボタン
+                Button(AppStrings.openAlarm) {
+                    if let url = URL(string: "clock-alarm://") {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .buttonStyle(LauncherPillStyle(mode: .standard))
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+
+    private var stopwatchCard: some View {
+        VStack(spacing: 14) {
+            Text(AppStrings.stopwatch)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(.white.opacity(0.85))
+
+            Spacer(minLength: 4)
+
+            Text(timerModel.formatStopwatch())
+                .font(.system(size: 54, weight: .ultraLight))
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+                .monospacedDigit()
+                .foregroundColor(.white)
+
+            HStack(spacing: 10) {
+                Button(timerModel.stopwatchRunning ? AppStrings.pause : AppStrings.start) {
+                    timerModel.toggleStopwatch()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .standard))
+
+                Button(AppStrings.reset) {
+                    timerModel.resetStopwatch()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .standard))
+            }
+
+            Spacer(minLength: 4)
+
+            Text(AppStrings.tapToExpand)
+                .font(.system(size: 12, weight: .light))
+                .foregroundColor(.white.opacity(0.55))
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .glassCard(cornerRadius: 28)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onExpandStopwatch)
+    }
+
+    private var timerCard: some View {
+        VStack(spacing: 12) {
+            Text(AppStrings.timer)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(.white.opacity(0.85))
+
+            Spacer(minLength: 4)
+
+            Text(timerModel.formatTimer())
+                .font(.system(size: 54, weight: .ultraLight))
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+                .monospacedDigit()
+                .foregroundColor(timerModel.timerState == .done ? alertColor : .white)
+                .onTapGesture {
+                    timerModel.openPicker()
+                }
+
+            HStack(spacing: 10) {
+                Button(timerPrimaryLabel) {
+                    timerModel.primaryAction()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .standard))
+
+                Button(timerSecondaryLabel) {
+                    timerModel.secondaryAction()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .standard))
+            }
+
+            // 標準プリセット: 1分, 5分, 10分 + 時間を設定
+            HStack(spacing: 8) {
+                ForEach([1, 5, 10], id: \.self) { min in
+                    Button(AppStrings.minutesPreset(min)) {
+                        timerModel.setPreset(seconds: min * 60)
+                    }
+                    .buttonStyle(LauncherPillStyle(mode: .compact))
+                }
+
+                Button(AppStrings.setTime) {
+                    timerModel.openPicker()
+                }
+                .buttonStyle(LauncherPillStyle(mode: .compact))
+            }
+
+            Spacer(minLength: 4)
+
+            Text(AppStrings.tapToExpand)
+                .font(.system(size: 12, weight: .light))
+                .foregroundColor(.white.opacity(0.55))
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .glassCard(cornerRadius: 28)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onExpandTimer)
+    }
+
+    private var timerPrimaryLabel: String {
+        switch timerModel.timerState {
+        case .idle: return AppStrings.start
+        case .running: return AppStrings.pause
+        case .paused: return AppStrings.resume
+        case .done: return AppStrings.stop
+        }
+    }
+
+    private var timerSecondaryLabel: String {
+        timerModel.timerState == .running ? AppStrings.stop : AppStrings.reset
+    }
+}
+
+// MARK: - Timer Detailed Picker Dialog (Android版 showTimerPicker: Hours / Minutes / Seconds + Cancel / Set / Start)
+struct TimerDurationPickerSheet: View {
+    @ObservedObject var timerModel: TimerControllerModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
             VStack(spacing: 16) {
-                // Timer Card
-                VStack(spacing: 14) {
-                    HStack {
-                        Text("Timer")
-                            .font(.headline)
-                            .foregroundColor(.white.opacity(0.85))
-                        Spacer()
-                    }
-
-                    Text(formatTimer(remainingSeconds))
-                        .font(.system(size: 52, weight: .thin))
-                        .monospacedDigit()
-                        .foregroundColor(.white)
-
-                    // Presets
-                    HStack(spacing: 8) {
-                        ForEach([1, 3, 5, 10, 15], id: \.self) { min in
-                            Button("\(min)m") {
-                                timerRunning = false
-                                timerDone = false
-                                initialSeconds = min * 60
-                                remainingSeconds = min * 60
-                            }
-                            .font(.caption.weight(.semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(Color.white.opacity(0.18)))
+                HStack(spacing: 4) {
+                    Picker(AppStrings.hoursUnit, selection: $timerModel.pickerHours) {
+                        ForEach(0..<24, id: \.self) { h in
+                            Text("\(h)").tag(h)
                         }
                     }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
 
-                    HStack(spacing: 12) {
-                        Button(timerRunning ? "Pause" : "Start") {
-                            if remainingSeconds > 0 {
-                                timerDone = false
-                                timerRunning.toggle()
-                            }
-                        }
-                        .buttonStyle(PillActionButtonStyle(isPrimary: true))
+                    Text(AppStrings.hoursUnit)
+                        .font(.system(size: 16, weight: .medium))
 
-                        Button("Reset") {
-                            timerRunning = false
-                            timerDone = false
-                            remainingSeconds = initialSeconds
+                    Picker(AppStrings.minutesUnit, selection: $timerModel.pickerMinutes) {
+                        ForEach(0..<60, id: \.self) { m in
+                            Text("\(m)").tag(m)
                         }
-                        .buttonStyle(PillActionButtonStyle(isPrimary: false))
                     }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
+
+                    Text(AppStrings.minutesUnit)
+                        .font(.system(size: 16, weight: .medium))
+
+                    Picker(AppStrings.secondsUnit, selection: $timerModel.pickerSeconds) {
+                        ForEach(0..<60, id: \.self) { s in
+                            Text("\(s)").tag(s)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
+
+                    Text(AppStrings.secondsUnit)
+                        .font(.system(size: 16, weight: .medium))
                 }
-                .padding(20)
-                .glassCard(highlight: timerDone ? .red : .clear)
+                .padding(.horizontal, 12)
 
-                // Stopwatch Card
-                VStack(spacing: 14) {
-                    HStack {
-                        Text("Stopwatch")
-                            .font(.headline)
-                            .foregroundColor(.white.opacity(0.85))
-                        Spacer()
+                HStack(spacing: 12) {
+                    Button(AppStrings.cancel) {
+                        dismiss()
                     }
+                    .buttonStyle(.bordered)
 
-                    Text(formatStopwatch(swTenths))
-                        .font(.system(size: 48, weight: .thin))
-                        .monospacedDigit()
-                        .foregroundColor(.white)
+                    Spacer()
 
-                    HStack(spacing: 12) {
-                        Button(swRunning ? "Pause" : "Start") {
-                            swRunning.toggle()
-                        }
-                        .buttonStyle(PillActionButtonStyle(isPrimary: true))
-
-                        Button("Reset") {
-                            swRunning = false
-                            swTenths = 0
-                        }
-                        .buttonStyle(PillActionButtonStyle(isPrimary: false))
+                    Button(AppStrings.set) {
+                        timerModel.applyPickerDuration(startImmediately: false)
+                        dismiss()
                     }
+                    .buttonStyle(.bordered)
+
+                    Button(AppStrings.start) {
+                        timerModel.applyPickerDuration(startImmediately: true)
+                        dismiss()
+                    }
+                    .buttonStyle(.borderedProminent)
                 }
-                .padding(20)
-                .glassCard()
+                .padding(.horizontal, 20)
+                .padding(.bottom, 12)
             }
-            .padding(.vertical, 8)
+            .navigationTitle(AppStrings.timerDuration)
+            .navigationBarTitleDisplayMode(.inline)
         }
-        .onReceive(tick) { _ in
-            if swRunning {
-                swTenths += 1
-            }
-            subTickCount += 1
-            if subTickCount >= 10 {
-                subTickCount = 0
-                if timerRunning && remainingSeconds > 0 {
-                    remainingSeconds -= 1
-                    if remainingSeconds == 0 {
-                        timerRunning = false
-                        timerDone = true
-                        AudioServicesPlaySystemSound(1005)
-                    }
-                }
-            }
-        }
-    }
-
-    private func formatTimer(_ total: Int) -> String {
-        let h = total / 3600
-        let m = (total % 3600) / 60
-        let s = total % 60
-        if h > 0 {
-            return String(format: "%d:%02d:%02d", h, m, s)
-        }
-        return String(format: "%d:%02d", m, s)
-    }
-
-    private func formatStopwatch(_ tenths: Int) -> String {
-        let totalSec = tenths / 10
-        let t = tenths % 10
-        let m = totalSec / 60
-        let s = totalSec % 60
-        return String(format: "%d:%02d.%d", m, s, t)
     }
 }
 
-struct PillActionButtonStyle: ButtonStyle {
-    let isPrimary: Bool
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.subheadline.weight(.semibold))
-            .foregroundColor(isPrimary ? .black : .white)
-            .padding(.horizontal, 22)
-            .padding(.vertical, 10)
-            .background(Capsule().fill(isPrimary ? Color.white : Color.white.opacity(0.2)))
-            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
+// MARK: - Page 3: 24-Hour Forecast Page (Android版 ForecastPages.hourlyPage)
+struct ForecastHourlyPageView: View {
+    @ObservedObject var weatherVM: WeatherViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text(AppStrings.weatherNext24Hours)
+                .font(.system(size: 28, weight: .light))
+                .foregroundColor(.white)
+                .padding(.top, 16)
+
+            if let w = weatherVM.weather, !w.hourly.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(w.hourly.enumerated()), id: \.element.id) { index, item in
+                            VStack(spacing: 10) {
+                                Text(item.timeLabel)
+                                    .font(.system(size: 19, weight: .medium))
+                                    .foregroundColor(.white)
+
+                                Text(item.condition.emoji(isDay: item.isDay))
+                                    .font(.system(size: 46))
+
+                                Text("\(item.temperature)°C")
+                                    .font(.system(size: 30, weight: .light))
+                                    .foregroundColor(.white)
+
+                                Text("💧\(item.precipitationProbability)%")
+                                    .font(.system(size: 14, weight: .light))
+                                    .foregroundColor(.white.opacity(0.85))
+                            }
+                            .padding(.vertical, 22)
+                            .padding(.horizontal, 14)
+                            .frame(width: 112)
+                            .glassCard(
+                                cornerRadius: 24,
+                                highlight: index == 0 ? Color.white.opacity(0.28) : .clear
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(weatherVM.statusMessage)
+                    .font(.system(size: 20, weight: .light))
+                    .foregroundColor(.white.opacity(0.85))
+                    .padding(24)
+                    .glassCard()
+            }
+
+            Spacer()
+        }
     }
 }
 
-// MARK: - App Launcher Sheet (iOS URL Scheme Shortcuts)
+// MARK: - App Launcher Sheet (Android版 AppPickerDialog準拠: 6列グリッド)
 struct AppShortcut: Identifiable {
     let id = UUID()
     let name: String
@@ -629,19 +1090,23 @@ struct AppLauncherSheet: View {
         AppShortcut(name: "Safari", icon: "safari.fill", urlScheme: "https://www.google.com"),
         AppShortcut(name: "Maps", icon: "map.fill", urlScheme: "maps://"),
         AppShortcut(name: "Calendar", icon: "calendar", urlScheme: "calshow://"),
+        AppShortcut(name: "Clock", icon: "alarm.fill", urlScheme: "clock-alarm://"),
         AppShortcut(name: "Photos", icon: "photo.fill.on.rectangle.fill", urlScheme: "photos-redirect://"),
         AppShortcut(name: "Music", icon: "music.note", urlScheme: "music://"),
         AppShortcut(name: "Mail", icon: "envelope.fill", urlScheme: "mailto:"),
         AppShortcut(name: "Notes", icon: "note.text", urlScheme: "mobilenotes://"),
-        AppShortcut(name: "Settings", icon: "gear", urlScheme: UIApplication.openSettingsURLString)
+        AppShortcut(name: "Reminders", icon: "checklist", urlScheme: "x-apple-reminderkit://"),
+        AppShortcut(name: "Shortcuts", icon: "square.stack.3d.up.fill", urlScheme: "shortcuts://"),
+        AppShortcut(name: "Files", icon: "folder.fill", urlScheme: "shareddocuments://"),
+        AppShortcut(name: AppStrings.settings, icon: "gear", urlScheme: UIApplication.openSettingsURLString)
     ]
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 16), count: 4)
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVGrid(columns: columns, spacing: 20) {
+                LazyVGrid(columns: columns, spacing: 18) {
                     ForEach(shortcuts) { item in
                         Button {
                             if let url = URL(string: item.urlScheme) {
@@ -650,25 +1115,26 @@ struct AppLauncherSheet: View {
                         } label: {
                             VStack(spacing: 8) {
                                 Image(systemName: item.icon)
-                                    .font(.system(size: 28))
+                                    .font(.system(size: 26))
                                     .foregroundColor(.white)
                                     .frame(width: 56, height: 56)
-                                    .background(RoundedRectangle(cornerRadius: 14).fill(Color.white.opacity(0.15)))
+                                    .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.14)))
                                 Text(item.name)
                                     .font(.caption)
                                     .foregroundColor(.white)
+                                    .lineLimit(1)
                             }
                         }
                     }
                 }
                 .padding(20)
             }
-            .background(Color(red: 0.08, green: 0.11, blue: 0.18).ignoresSafeArea())
-            .navigationTitle("Apps")
+            .background(Color(red: 22/255, green: 40/255, blue: 18/255).ignoresSafeArea())
+            .navigationTitle(AppStrings.apps)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Close") { dismiss() }
+                    Button(AppStrings.close) { dismiss() }
                 }
             }
         }
