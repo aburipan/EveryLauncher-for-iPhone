@@ -7,12 +7,14 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher
+    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 targets:
   EveryLauncher:
     type: application
     platform: iOS
     sources:
       - path: Sources
+      - path: Assets.xcassets
     info:
       path: Info.plist
       properties:
