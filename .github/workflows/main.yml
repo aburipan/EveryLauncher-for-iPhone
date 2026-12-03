@@ -16,11 +16,93 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Build Unsigned IPA
+      - name: Prepare AppIcon and Build Unsigned IPA
         run: |
           if [ -f "EveryLauncher-iOS/project.yml" ]; then
             cd EveryLauncher-iOS
           fi
+
+          mkdir -p Assets.xcassets/AppIcon.appiconset
+
+          cat << 'EOF' > Assets.xcassets/Contents.json
+          {
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+
+          cat << 'EOF' > Assets.xcassets/AppIcon.appiconset/Contents.json
+          {
+            "images" : [
+              {
+                "filename" : "AppIcon.png",
+                "idiom" : "universal",
+                "platform" : "ios",
+                "size" : "1024x1024"
+              }
+            ],
+            "info" : {
+              "author" : "xcode",
+              "version" : 1
+            }
+          }
+          EOF
+
+          if [ -f "icon.png" ]; then
+            swift - << 'EOF'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+          import UniformTypeIdentifiers
+
+          let size = 1024
+          let inputURL = URL(fileURLWithPath: "icon.png")
+          let outputURL = URL(fileURLWithPath: "Assets.xcassets/AppIcon.appiconset/AppIcon.png")
+
+          guard let src = CGImageSourceCreateWithURL(inputURL as CFURL, nil),
+                let cgImage = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
+              fatalError("Failed to load icon.png")
+          }
+
+          let colorSpace = CGColorSpaceCreateDeviceRGB()
+          guard let ctx = CGContext(
+              data: nil,
+              width: size,
+              height: size,
+              bitsPerComponent: 8,
+              bytesPerRow: size * 4,
+              space: colorSpace,
+              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+          ) else {
+              fatalError("Failed to create CGContext")
+          }
+
+          ctx.setFillColor(CGColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1.0))
+          ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+
+          let inset = CGFloat(size) * 0.12
+          let targetRect = CGRect(
+              x: inset,
+              y: inset,
+              width: CGFloat(size) - inset * 2,
+              height: CGFloat(size) - inset * 2
+          )
+          ctx.interpolationQuality = .high
+          ctx.draw(cgImage, in: targetRect)
+
+          guard let outImage = ctx.makeImage(),
+                let dest = CGImageDestinationCreateWithURL(outputURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+              fatalError("Failed to create output PNG")
+          }
+          CGImageDestinationAddImage(dest, outImage, nil)
+          guard CGImageDestinationFinalize(dest) else {
+              fatalError("Failed to write AppIcon.png")
+          }
+          EOF
+          fi
+
           xcodegen generate
           xcodebuild \
             -project EveryLauncher.xcodeproj \
@@ -31,6 +113,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/EveryLauncher.app Payload/
           zip -r "$GITHUB_WORKSPACE/EveryLauncher-unsigned.ipa" Payload
