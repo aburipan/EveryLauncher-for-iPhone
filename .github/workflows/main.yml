@@ -24,14 +24,77 @@ jobs:
           fi
 
           [ -f "$ROOT_DIR/icon.png" ] && [ ! -f "icon.png" ] && cp "$ROOT_DIR/icon.png" .
-          [ -d "$ROOT_DIR/Shared" ] && [ ! -d "Shared" ] && cp -r "$ROOT_DIR/Shared" .
-          [ -f "$ROOT_DIR/Sources/Models/LiveActivityManager.swift" ] && [ ! -f "Sources/Models/LiveActivityManager.swift" ] && cp "$ROOT_DIR/Sources/Models/LiveActivityManager.swift" Sources/Models/
 
-          mkdir -p Shared WidgetExtension Sources/Models Assets.xcassets/AppIcon.appiconset
+          python3 - << 'PYEOF'
+          import os
 
-          if [ ! -f "Shared/TimerActivityAttributes.swift" ]; then
-            cat << 'EOF' > Shared/TimerActivityAttributes.swift
-          import Foundation
+          def write_file(path, content):
+              os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
+
+          # 1. project.yml (バックグラウンド音声 + Live Activities 対応)
+          write_file("project.yml", r'''name: EveryLauncher
+          options:
+            bundleIdPrefix: jp.aburipan
+            deploymentTarget:
+              iOS: "17.0"
+          settings:
+            base:
+              SWIFT_VERSION: "5.9"
+          targets:
+            EveryLauncher:
+              type: application
+              platform: iOS
+              sources:
+                - path: Sources
+                - path: Shared
+                - path: Assets.xcassets
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher
+                  ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+              dependencies:
+                - target: EveryLauncherWidget
+                  embed: true
+              info:
+                path: Info.plist
+                properties:
+                  CFBundleDisplayName: Every Launcher
+                  CFBundleShortVersionString: "1.1.0"
+                  CFBundleVersion: "1"
+                  UILaunchScreen: {}
+                  UIStatusBarHidden: true
+                  UIViewControllerBasedStatusBarAppearance: false
+                  NSSupportsLiveActivities: true
+                  UIBackgroundModes:
+                    - audio
+                  NSLocationWhenInUseUsageDescription: "現在地の天気予報を表示するために位置情報を使用します。"
+                  NSCalendarsUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
+                  NSCalendarsFullAccessUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
+
+            EveryLauncherWidget:
+              type: app-extension
+              platform: iOS
+              sources:
+                - path: WidgetExtension
+                - path: Shared
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher.widget
+                  SKIP_INSTALL: YES
+              info:
+                path: WidgetInfo.plist
+                properties:
+                  CFBundleDisplayName: EveryLauncherWidget
+                  CFBundleShortVersionString: "1.1.0"
+                  CFBundleVersion: "1"
+                  NSExtension:
+                    NSExtensionPointIdentifier: com.apple.widgetkit-extension
+          ''')
+
+          # 2. Shared/TimerActivityAttributes.swift
+          write_file("Shared/TimerActivityAttributes.swift", r'''import Foundation
           import ActivityKit
 
           public struct TimerActivityAttributes: ActivityAttributes {
@@ -66,11 +129,10 @@ jobs:
                   self.appName = appName
               }
           }
-          EOF
-          fi
+          ''')
 
-          cat << 'EOF' > WidgetExtension/EveryLauncherWidget.swift
-          import WidgetKit
+          # 3. WidgetExtension/EveryLauncherWidget.swift (コンパクト短縮版 Dynamic Island)
+          write_file("WidgetExtension/EveryLauncherWidget.swift", r'''import WidgetKit
           import SwiftUI
           import ActivityKit
 
@@ -182,11 +244,10 @@ jobs:
                   .frame(width: isCompact ? compactWidth : nil, alignment: .trailing)
               }
           }
-          EOF
+          ''')
 
-          if [ ! -f "Sources/Models/LiveActivityManager.swift" ]; then
-            cat << 'EOF' > Sources/Models/LiveActivityManager.swift
-          import Foundation
+          # 4. Sources/Models/LiveActivityManager.swift
+          write_file("Sources/Models/LiveActivityManager.swift", r'''import Foundation
           import ActivityKit
 
           @MainActor
@@ -226,12 +287,10 @@ jobs:
                   }
               }
           }
-          EOF
-          fi
+          ''')
 
-          # バックグラウンド動作維持＆タイマーアラーム再生マネージャーを自動生成
-          cat << 'EOF' > Sources/Models/BackgroundAudioAlarmManager.swift
-          import Foundation
+          # 5. Sources/Models/BackgroundAudioAlarmManager.swift
+          write_file("Sources/Models/BackgroundAudioAlarmManager.swift", r'''import Foundation
           import AVFoundation
           import UserNotifications
 
@@ -261,10 +320,11 @@ jobs:
               func scheduleTimerNotification(in seconds: TimeInterval) {
                   cancelTimerNotification()
                   let interval = max(1.0, seconds)
+                  let isJa = Locale.preferredLanguages.first?.hasPrefix("ja") == true
 
                   let content = UNMutableNotificationContent()
                   content.title = "Every Launcher"
-                  content.body = AppStrings.isJapanese ? "タイマーが終了しました" : "Timer finished"
+                  content.body = isJa ? "タイマーが終了しました" : "Timer finished"
                   content.sound = .default
                   content.interruptionLevel = .timeSensitive
 
@@ -377,7 +437,6 @@ jobs:
                       return data
                   }
 
-                  // 4連電子アラーム音 (880Hz + 1760Hz)
                   for i in 0..<numSamples {
                       let t = Double(i) / Double(sampleRate)
                       let inBeep1 = (t >= 0.00 && t < 0.11)
@@ -417,19 +476,18 @@ jobs:
                   Swift.withUnsafeBytes(of: &v) { append(contentsOf: $0) }
               }
           }
-          EOF
+          ''')
 
-          cat << 'EOF' > Assets.xcassets/Contents.json
-          {
+          # 6. AppIcon Contents.json
+          write_file("Assets.xcassets/Contents.json", r'''{
             "info" : {
               "author" : "xcode",
               "version" : 1
             }
           }
-          EOF
+          ''')
 
-          cat << 'EOF' > Assets.xcassets/AppIcon.appiconset/Contents.json
-          {
+          write_file("Assets.xcassets/AppIcon.appiconset/Contents.json", r'''{
             "images" : [
               {
                 "filename" : "AppIcon.png",
@@ -443,11 +501,11 @@ jobs:
               "version" : 1
             }
           }
-          EOF
+          ''')
 
-          if [ -f "icon.png" ]; then
-            swift - << 'EOF'
-          import Foundation
+          # 7. icon.png から AppIcon.png を生成
+          if os.path.exists("icon.png"):
+              write_file("/tmp/make_icon.swift", r'''import Foundation
           import CoreGraphics
           import ImageIO
           import UniformTypeIdentifiers
@@ -495,10 +553,12 @@ jobs:
           guard CGImageDestinationFinalize(dest) else {
               fatalError("Failed to write AppIcon.png")
           }
-          EOF
-          fi
+          ''')
+              os.system("swift /tmp/make_icon.swift")
+          PYEOF
 
           xcodegen generate
+          set -o pipefail
           xcodebuild \
             -project EveryLauncher.xcodeproj \
             -scheme EveryLauncher \
@@ -507,7 +567,11 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
+            CODE_SIGN_IDENTITY="" 2>&1 | tee build.log || {
+              echo "=== BUILD ERRORS ==="
+              grep -E "error:|fatal error:" build.log || true
+              exit 1
+            }
 
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/EveryLauncher.app Payload/
