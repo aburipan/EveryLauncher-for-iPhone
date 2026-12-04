@@ -324,48 +324,37 @@ final class TimerControllerModel: ObservableObject {
     }
 
     func syncLiveActivity() {
-        if timerState == .running, let end = timerEndDate {
-            LiveActivityManager.shared.update(
-                state: TimerActivityAttributes.ContentState(
-                    mode: "timer",
-                    title: AppStrings.timer,
-                    isRunning: true,
-                    endDate: end,
-                    pausedText: formatTimer()
-                )
-            )
-        } else if timerState == .paused || timerState == .done {
-            LiveActivityManager.shared.update(
-                state: TimerActivityAttributes.ContentState(
-                    mode: "timer",
-                    title: AppStrings.timer,
-                    isRunning: false,
-                    pausedText: formatTimer()
-                )
-            )
-        } else if stopwatchRunning, let start = stopwatchStartDate {
-            let effectiveStart = start.addingTimeInterval(-stopwatchAccumulated)
-            LiveActivityManager.shared.update(
-                state: TimerActivityAttributes.ContentState(
-                    mode: "stopwatch",
-                    title: AppStrings.stopwatch,
-                    isRunning: true,
-                    startDate: effectiveStart,
-                    pausedText: formatStopwatch()
-                )
-            )
-        } else if stopwatchTenths > 0 {
-            LiveActivityManager.shared.update(
-                state: TimerActivityAttributes.ContentState(
-                    mode: "stopwatch",
-                    title: AppStrings.stopwatch,
-                    isRunning: false,
-                    pausedText: formatStopwatch()
-                )
-            )
-        } else {
+        let hasTimer = (timerState != .idle)
+        let hasStopwatch = (stopwatchRunning || stopwatchTenths > 0)
+
+        if !hasTimer && !hasStopwatch {
             LiveActivityManager.shared.end()
+            return
         }
+
+        let timerIsRunning = (timerState == .running)
+        let effectiveTimerEnd = timerIsRunning ? timerEndDate : nil
+
+        let effectiveStopwatchStart: Date? = {
+            if stopwatchRunning, let start = stopwatchStartDate {
+                return start.addingTimeInterval(-stopwatchAccumulated)
+            }
+            return nil
+        }()
+
+        let state = TimerActivityAttributes.ContentState(
+            hasTimer: hasTimer,
+            timerTitle: AppStrings.timer,
+            timerIsRunning: timerIsRunning,
+            timerEndDate: effectiveTimerEnd,
+            timerPausedText: formatTimer(),
+            hasStopwatch: hasStopwatch,
+            stopwatchTitle: AppStrings.stopwatch,
+            stopwatchIsRunning: stopwatchRunning,
+            stopwatchStartDate: effectiveStopwatchStart,
+            stopwatchPausedText: formatStopwatch()
+        )
+        LiveActivityManager.shared.update(state: state)
     }
 
     func formatTimer() -> String {
@@ -425,7 +414,6 @@ struct ContentView: View {
                 hour: currentHour
             )
 
-            // TabView自体は画面端まで広げ、各ページの内部で左右余白を持たせることでスワイプ時のギッチギチ感を解消
             VStack(spacing: 8) {
                 TabView(selection: $currentPage) {
                     ForecastHourlyPageView(weatherVM: weatherVM)
@@ -1200,7 +1188,7 @@ struct TimerDurationPickerSheet: View {
     }
 }
 
-// MARK: - Page 0: 24-Hour Forecast Page (縦画面で1画面あたり約8時間分のサイズ感＆ゆったり余白)
+// MARK: - Page 0: 24-Hour Forecast Page
 struct ForecastHourlyPageView: View {
     @ObservedObject var weatherVM: WeatherViewModel
 
