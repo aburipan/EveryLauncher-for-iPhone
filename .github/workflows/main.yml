@@ -16,14 +16,211 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Prepare AppIcon and Build Unsigned IPA
+      - name: Prepare Files, AppIcon and Build Unsigned IPA
         run: |
+          ROOT_DIR=$(pwd)
           if [ -f "EveryLauncher-iOS/project.yml" ]; then
             cd EveryLauncher-iOS
           fi
 
-          mkdir -p Assets.xcassets/AppIcon.appiconset
+          # ルート直下に置かれたファイルを現在のプロジェクト階層へ同期
+          [ -f "$ROOT_DIR/icon.png" ] && [ ! -f "icon.png" ] && cp "$ROOT_DIR/icon.png" .
+          [ -d "$ROOT_DIR/Shared" ] && [ ! -d "Shared" ] && cp -r "$ROOT_DIR/Shared" .
+          [ -d "$ROOT_DIR/WidgetExtension" ] && [ ! -d "WidgetExtension" ] && cp -r "$ROOT_DIR/WidgetExtension" .
+          [ -f "$ROOT_DIR/Sources/Models/LiveActivityManager.swift" ] && [ ! -f "Sources/Models/LiveActivityManager.swift" ] && cp "$ROOT_DIR/Sources/Models/LiveActivityManager.swift" Sources/Models/
 
+          # 不足しているフォルダ・ファイルを自動生成
+          mkdir -p Shared WidgetExtension Sources/Models Assets.xcassets/AppIcon.appiconset
+
+          if [ ! -f "Shared/TimerActivityAttributes.swift" ]; then
+            cat << 'EOF' > Shared/TimerActivityAttributes.swift
+          import Foundation
+          import ActivityKit
+
+          public struct TimerActivityAttributes: ActivityAttributes {
+              public struct ContentState: Codable, Hashable {
+                  public var mode: String
+                  public var title: String
+                  public var isRunning: Bool
+                  public var endDate: Date?
+                  public var startDate: Date?
+                  public var pausedText: String
+
+                  public init(
+                      mode: String,
+                      title: String,
+                      isRunning: Bool,
+                      endDate: Date? = nil,
+                      startDate: Date? = nil,
+                      pausedText: String
+                  ) {
+                      self.mode = mode
+                      self.title = title
+                      self.isRunning = isRunning
+                      self.endDate = endDate
+                      self.startDate = startDate
+                      self.pausedText = pausedText
+                  }
+              }
+
+              public var appName: String
+
+              public init(appName: String = "Every Launcher") {
+                  self.appName = appName
+              }
+          }
+          EOF
+          fi
+
+          if [ ! -f "WidgetExtension/EveryLauncherWidget.swift" ]; then
+            cat << 'EOF' > WidgetExtension/EveryLauncherWidget.swift
+          import WidgetKit
+          import SwiftUI
+          import ActivityKit
+
+          @main
+          struct EveryLauncherWidgetBundle: WidgetBundle {
+              var body: some Widget {
+                  EveryLauncherLiveActivity()
+              }
+          }
+
+          struct EveryLauncherLiveActivity: Widget {
+              var body: some WidgetConfiguration {
+                  ActivityConfiguration(for: TimerActivityAttributes.self) { context in
+                      HStack(spacing: 14) {
+                          Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
+                              .font(.title2)
+                              .foregroundColor(.yellow)
+
+                          VStack(alignment: .leading, spacing: 2) {
+                              Text(context.state.title)
+                                  .font(.caption)
+                                  .foregroundColor(.secondary)
+                              LiveTimeTextView(state: context.state, fontSize: 28)
+                          }
+                          Spacer()
+                      }
+                      .padding(16)
+                      .activityBackgroundTint(Color.black.opacity(0.85))
+                      .activitySystemActionForegroundColor(.white)
+
+                  } dynamicIsland: { context in
+                      DynamicIsland {
+                          DynamicIslandExpandedRegion(.leading) {
+                              HStack(spacing: 6) {
+                                  Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
+                                      .foregroundColor(.yellow)
+                                  Text(context.state.title)
+                                      .font(.subheadline.weight(.medium))
+                                      .foregroundColor(.white)
+                              }
+                              .padding(.leading, 4)
+                          }
+
+                          DynamicIslandExpandedRegion(.trailing) {
+                              LiveTimeTextView(state: context.state, fontSize: 26)
+                                  .padding(.trailing, 4)
+                          }
+
+                          DynamicIslandExpandedRegion(.bottom) {
+                              HStack {
+                                  Text(context.state.isRunning ? "Running" : "Paused")
+                                      .font(.caption)
+                                      .foregroundColor(.white.opacity(0.7))
+                                  Spacer()
+                              }
+                              .padding(.horizontal, 4)
+                          }
+                      } compactLeading: {
+                          Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
+                              .foregroundColor(.yellow)
+                      } compactTrailing: {
+                          LiveTimeTextView(state: context.state, fontSize: 14)
+                              .frame(minWidth: 44)
+                      } minimal: {
+                          Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
+                              .foregroundColor(.yellow)
+                      }
+                  }
+              }
+          }
+
+          struct LiveTimeTextView: View {
+              let state: TimerActivityAttributes.ContentState
+              let fontSize: CGFloat
+
+              var body: some View {
+                  Group {
+                      if state.isRunning {
+                          if state.mode == "timer", let end = state.endDate {
+                              let safeEnd = max(Date.now, end)
+                              Text(timerInterval: Date.now...safeEnd, countsDown: true)
+                          } else if state.mode == "stopwatch", let start = state.startDate {
+                              let safeStart = min(Date.now, start)
+                              Text(timerInterval: safeStart...Date.distantFuture, countsDown: false)
+                          } else {
+                              Text(state.pausedText)
+                          }
+                      } else {
+                          Text(state.pausedText)
+                      }
+                  }
+                  .font(.system(size: fontSize, weight: .light))
+                  .monospacedDigit()
+                  .foregroundColor(.white)
+                  .lineLimit(1)
+              }
+          }
+          EOF
+          fi
+
+          if [ ! -f "Sources/Models/LiveActivityManager.swift" ]; then
+            cat << 'EOF' > Sources/Models/LiveActivityManager.swift
+          import Foundation
+          import ActivityKit
+
+          @MainActor
+          final class LiveActivityManager {
+              static let shared = LiveActivityManager()
+              private var currentActivity: Activity<TimerActivityAttributes>?
+
+              private init() {}
+
+              func update(state: TimerActivityAttributes.ContentState) {
+                  guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+
+                  if let existing = currentActivity ?? Activity<TimerActivityAttributes>.activities.first {
+                      currentActivity = existing
+                      Task {
+                          await existing.update(ActivityContent(state: state, staleDate: nil))
+                      }
+                  } else {
+                      let attributes = TimerActivityAttributes()
+                      do {
+                          currentActivity = try Activity.request(
+                              attributes: attributes,
+                              content: ActivityContent(state: state, staleDate: nil),
+                              pushType: nil
+                          )
+                      } catch {}
+                  }
+              }
+
+              func end() {
+                  let activities = Activity<TimerActivityAttributes>.activities
+                  currentActivity = nil
+                  for activity in activities {
+                      Task {
+                          await activity.end(nil, dismissalPolicy: .immediate)
+                      }
+                  }
+              }
+          }
+          EOF
+          fi
+
+          # AppIcon 生成
           cat << 'EOF' > Assets.xcassets/Contents.json
           {
             "info" : {
