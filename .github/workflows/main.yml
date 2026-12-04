@@ -33,7 +33,7 @@ jobs:
               with open(path, "w", encoding="utf-8") as f:
                   f.write(content)
 
-          # 1. project.yml (バックグラウンド音声 + Live Activities 対応)
+          # 1. project.yml
           write_file("project.yml", r'''name: EveryLauncher
           options:
             bundleIdPrefix: jp.aburipan
@@ -99,27 +99,40 @@ jobs:
 
           public struct TimerActivityAttributes: ActivityAttributes {
               public struct ContentState: Codable, Hashable {
-                  public var mode: String
-                  public var title: String
-                  public var isRunning: Bool
-                  public var endDate: Date?
-                  public var startDate: Date?
-                  public var pausedText: String
+                  public var hasTimer: Bool
+                  public var timerTitle: String
+                  public var timerIsRunning: Bool
+                  public var timerEndDate: Date?
+                  public var timerPausedText: String
+
+                  public var hasStopwatch: Bool
+                  public var stopwatchTitle: String
+                  public var stopwatchIsRunning: Bool
+                  public var stopwatchStartDate: Date?
+                  public var stopwatchPausedText: String
 
                   public init(
-                      mode: String,
-                      title: String,
-                      isRunning: Bool,
-                      endDate: Date? = nil,
-                      startDate: Date? = nil,
-                      pausedText: String
+                      hasTimer: Bool,
+                      timerTitle: String,
+                      timerIsRunning: Bool,
+                      timerEndDate: Date? = nil,
+                      timerPausedText: String,
+                      hasStopwatch: Bool,
+                      stopwatchTitle: String,
+                      stopwatchIsRunning: Bool,
+                      stopwatchStartDate: Date? = nil,
+                      stopwatchPausedText: String
                   ) {
-                      self.mode = mode
-                      self.title = title
-                      self.isRunning = isRunning
-                      self.endDate = endDate
-                      self.startDate = startDate
-                      self.pausedText = pausedText
+                      self.hasTimer = hasTimer
+                      self.timerTitle = timerTitle
+                      self.timerIsRunning = timerIsRunning
+                      self.timerEndDate = timerEndDate
+                      self.timerPausedText = timerPausedText
+                      self.hasStopwatch = hasStopwatch
+                      self.stopwatchTitle = stopwatchTitle
+                      self.stopwatchIsRunning = stopwatchIsRunning
+                      self.stopwatchStartDate = stopwatchStartDate
+                      self.stopwatchPausedText = stopwatchPausedText
                   }
               }
 
@@ -131,7 +144,7 @@ jobs:
           }
           ''')
 
-          # 3. WidgetExtension/EveryLauncherWidget.swift (コンパクト短縮版 Dynamic Island)
+          # 3. WidgetExtension/EveryLauncherWidget.swift (同時動作時は上下2段表示・片方のみの時は中央表示)
           write_file("WidgetExtension/EveryLauncherWidget.swift", r'''import WidgetKit
           import SwiftUI
           import ActivityKit
@@ -146,49 +159,82 @@ jobs:
           struct EveryLauncherLiveActivity: Widget {
               var body: some WidgetConfiguration {
                   ActivityConfiguration(for: TimerActivityAttributes.self) { context in
-                      HStack(spacing: 12) {
-                          Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
-                              .font(.title3)
-                              .foregroundColor(.yellow)
-
-                          Text(context.state.title)
-                              .font(.subheadline.weight(.medium))
-                              .foregroundColor(.white)
-
-                          Spacer()
-
-                          LiveTimeTextView(state: context.state, fontSize: 24, isCompact: false)
-                      }
-                      .padding(.horizontal, 16)
-                      .padding(.vertical, 12)
-                      .activityBackgroundTint(Color.black.opacity(0.85))
-                      .activitySystemActionForegroundColor(.white)
+                      ExpandedTimersLayoutView(state: context.state, isLockScreen: true)
+                          .padding(.horizontal, 16)
+                          .padding(.vertical, 14)
+                          .activityBackgroundTint(Color.black.opacity(0.85))
+                          .activitySystemActionForegroundColor(.white)
 
                   } dynamicIsland: { context in
                       DynamicIsland {
                           DynamicIslandExpandedRegion(.leading) {
-                              HStack(spacing: 6) {
-                                  Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
-                                      .font(.subheadline)
+                              HStack(spacing: 4) {
+                                  Image(systemName: "clock.fill")
+                                      .font(.caption2)
                                       .foregroundColor(.yellow)
-                                  Text(context.state.title)
-                                      .font(.subheadline.weight(.medium))
-                                      .foregroundColor(.white)
+                                  Text("Every Launcher")
+                                      .font(.caption2.weight(.medium))
+                                      .foregroundColor(.white.opacity(0.7))
                                       .lineLimit(1)
                               }
                           }
 
                           DynamicIslandExpandedRegion(.trailing) {
-                              LiveTimeTextView(state: context.state, fontSize: 22, isCompact: false)
+                              if context.state.hasTimer && context.state.hasStopwatch {
+                                  Text("2件")
+                                      .font(.caption2)
+                                      .foregroundColor(.white.opacity(0.55))
+                              }
+                          }
+
+                          DynamicIslandExpandedRegion(.bottom) {
+                              ExpandedTimersLayoutView(state: context.state, isLockScreen: false)
+                                  .padding(.top, 2)
+                                  .padding(.bottom, 4)
                           }
                       } compactLeading: {
-                          Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
-                              .font(.caption2)
-                              .foregroundColor(.yellow)
+                          if context.state.hasTimer && context.state.hasStopwatch {
+                              HStack(spacing: 2) {
+                                  Image(systemName: "timer")
+                                      .font(.caption2)
+                                      .foregroundColor(.yellow)
+                                  Image(systemName: "stopwatch")
+                                      .font(.caption2)
+                                      .foregroundColor(.cyan)
+                              }
+                          } else if context.state.hasTimer {
+                              Image(systemName: "timer")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else {
+                              Image(systemName: "stopwatch")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          }
                       } compactTrailing: {
-                          LiveTimeTextView(state: context.state, fontSize: 13, isCompact: true)
+                          if context.state.hasTimer {
+                              LiveTimeTextView(
+                                  mode: "timer",
+                                  isRunning: context.state.timerIsRunning,
+                                  endDate: context.state.timerEndDate,
+                                  startDate: nil,
+                                  pausedText: context.state.timerPausedText,
+                                  fontSize: 13,
+                                  isCompact: true
+                              )
+                          } else {
+                              LiveTimeTextView(
+                                  mode: "stopwatch",
+                                  isRunning: context.state.stopwatchIsRunning,
+                                  endDate: nil,
+                                  startDate: context.state.stopwatchStartDate,
+                                  pausedText: context.state.stopwatchPausedText,
+                                  fontSize: 13,
+                                  isCompact: true
+                              )
+                          }
                       } minimal: {
-                          Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
+                          Image(systemName: context.state.hasTimer ? "timer" : "stopwatch")
                               .font(.caption2)
                               .foregroundColor(.yellow)
                       }
@@ -196,43 +242,169 @@ jobs:
               }
           }
 
-          struct LiveTimeTextView: View {
+          struct ExpandedTimersLayoutView: View {
               let state: TimerActivityAttributes.ContentState
+              let isLockScreen: Bool
+
+              var body: some View {
+                  if state.hasTimer && state.hasStopwatch {
+                      // 同時動作時：上下2段（2列）表示
+                      VStack(spacing: 8) {
+                          HStack(spacing: 10) {
+                              Image(systemName: "timer")
+                                  .font(.subheadline)
+                                  .foregroundColor(.yellow)
+                                  .frame(width: 20)
+                              Text(state.timerTitle)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.9))
+                                  .lineLimit(1)
+                              Spacer()
+                              LiveTimeTextView(
+                                  mode: "timer",
+                                  isRunning: state.timerIsRunning,
+                                  endDate: state.timerEndDate,
+                                  startDate: nil,
+                                  pausedText: state.timerPausedText,
+                                  fontSize: isLockScreen ? 24 : 22,
+                                  isCompact: false,
+                                  textAlignment: .trailing
+                              )
+                          }
+
+                          Rectangle()
+                              .fill(Color.white.opacity(0.2))
+                              .frame(height: 1)
+
+                          HStack(spacing: 10) {
+                              Image(systemName: "stopwatch")
+                                  .font(.subheadline)
+                                  .foregroundColor(.cyan)
+                                  .frame(width: 20)
+                              Text(state.stopwatchTitle)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.9))
+                                  .lineLimit(1)
+                              Spacer()
+                              LiveTimeTextView(
+                                  mode: "stopwatch",
+                                  isRunning: state.stopwatchIsRunning,
+                                  endDate: nil,
+                                  startDate: state.stopwatchStartDate,
+                                  pausedText: state.stopwatchPausedText,
+                                  fontSize: isLockScreen ? 24 : 22,
+                                  isCompact: false,
+                                  textAlignment: .trailing
+                              )
+                          }
+                      }
+                      .padding(.horizontal, 4)
+                      .frame(maxWidth: .infinity)
+
+                  } else if state.hasTimer {
+                      // タイマーのみ：中央表示
+                      VStack(spacing: 4) {
+                          HStack(spacing: 6) {
+                              Image(systemName: "timer")
+                                  .font(.subheadline)
+                                  .foregroundColor(.yellow)
+                              Text(state.timerTitle)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.9))
+                                  .lineLimit(1)
+                          }
+
+                          LiveTimeTextView(
+                              mode: "timer",
+                              isRunning: state.timerIsRunning,
+                              endDate: state.timerEndDate,
+                              startDate: nil,
+                              pausedText: state.timerPausedText,
+                              fontSize: isLockScreen ? 30 : 28,
+                              isCompact: false,
+                              textAlignment: .center
+                          )
+                      }
+                      .frame(maxWidth: .infinity, alignment: .center)
+
+                  } else if state.hasStopwatch {
+                      // ストップウォッチのみ：中央表示
+                      VStack(spacing: 4) {
+                          HStack(spacing: 6) {
+                              Image(systemName: "stopwatch")
+                                  .font(.subheadline)
+                                  .foregroundColor(.yellow)
+                              Text(state.stopwatchTitle)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.9))
+                                  .lineLimit(1)
+                          }
+
+                          LiveTimeTextView(
+                              mode: "stopwatch",
+                              isRunning: state.stopwatchIsRunning,
+                              endDate: nil,
+                              startDate: state.stopwatchStartDate,
+                              pausedText: state.stopwatchPausedText,
+                              fontSize: isLockScreen ? 30 : 28,
+                              isCompact: false,
+                              textAlignment: .center
+                          )
+                      }
+                      .frame(maxWidth: .infinity, alignment: .center)
+                  }
+              }
+          }
+
+          struct LiveTimeTextView: View {
+              let mode: String
+              let isRunning: Bool
+              let endDate: Date?
+              let startDate: Date?
+              let pausedText: String
               let fontSize: CGFloat
               let isCompact: Bool
+              var textAlignment: TextAlignment = .center
 
               private var hasHours: Bool {
-                  if state.isRunning {
-                      if state.mode == "timer", let end = state.endDate {
+                  if isRunning {
+                      if mode == "timer", let end = endDate {
                           return end.timeIntervalSinceNow >= 3600
-                      } else if state.mode == "stopwatch", let start = state.startDate {
+                      } else if mode == "stopwatch", let start = startDate {
                           return Date.now.timeIntervalSince(start) >= 3600
                       }
                   }
-                  return state.pausedText.filter({ $0 == ":" }).count >= 2
+                  return pausedText.filter({ $0 == ":" }).count >= 2
               }
 
               private var compactWidth: CGFloat {
-                  if !state.isRunning && state.mode == "stopwatch" {
+                  if !isRunning && mode == "stopwatch" {
                       return 52
                   }
                   return hasHours ? 56 : 42
               }
 
+              private var frameAlignment: Alignment {
+                  if isCompact || textAlignment == .trailing {
+                      return .trailing
+                  }
+                  return .center
+              }
+
               var body: some View {
                   Group {
-                      if state.isRunning {
-                          if state.mode == "timer", let end = state.endDate {
+                      if isRunning {
+                          if mode == "timer", let end = endDate {
                               let safeEnd = max(Date.now, end)
                               Text(timerInterval: Date.now...safeEnd, countsDown: true)
-                          } else if state.mode == "stopwatch", let start = state.startDate {
+                          } else if mode == "stopwatch", let start = startDate {
                               let safeStart = min(Date.now, start)
                               Text(timerInterval: safeStart...Date.distantFuture, countsDown: false)
                           } else {
-                              Text(state.pausedText)
+                              Text(pausedText)
                           }
                       } else {
-                          Text(state.pausedText)
+                          Text(pausedText)
                       }
                   }
                   .font(.system(size: fontSize, weight: .medium))
@@ -240,8 +412,11 @@ jobs:
                   .foregroundColor(.white)
                   .lineLimit(1)
                   .minimumScaleFactor(0.75)
-                  .multilineTextAlignment(.trailing)
-                  .frame(width: isCompact ? compactWidth : nil, alignment: .trailing)
+                  .multilineTextAlignment(isCompact ? .trailing : textAlignment)
+                  .frame(
+                      width: isCompact ? compactWidth : nil,
+                      alignment: frameAlignment
+                  )
               }
           }
           ''')
@@ -320,11 +495,10 @@ jobs:
               func scheduleTimerNotification(in seconds: TimeInterval) {
                   cancelTimerNotification()
                   let interval = max(1.0, seconds)
-                  let isJa = Locale.preferredLanguages.first?.hasPrefix("ja") == true
 
                   let content = UNMutableNotificationContent()
                   content.title = "Every Launcher"
-                  content.body = isJa ? "タイマーが終了しました" : "Timer finished"
+                  content.body = "タイマーが終了しました"
                   content.sound = .default
                   content.interruptionLevel = .timeSensitive
 
@@ -503,7 +677,7 @@ jobs:
           }
           ''')
 
-          # 7. icon.png から AppIcon.png を生成
+          # 7. icon.png -> AppIcon.png
           if os.path.exists("icon.png"):
               write_file("/tmp/make_icon.swift", r'''import Foundation
           import CoreGraphics
