@@ -39,7 +39,6 @@ enum AppStrings {
     static var noTitle: String { isJapanese ? "(タイトルなし)" : "(No title)" }
     static var allDay: String { isJapanese ? "終日" : "All day" }
 
-    // Timer & Stopwatch
     static var timer: String { isJapanese ? "タイマー" : "Timer" }
     static var stopwatch: String { isJapanese ? "ストップウォッチ" : "Stopwatch" }
     static var start: String { isJapanese ? "開始" : "Start" }
@@ -69,24 +68,15 @@ enum WeatherCondition: String {
 
     static func from(wmoCode: Int) -> WeatherCondition {
         switch wmoCode {
-        case 0:
-            return .clear
-        case 1, 2:
-            return .partlyCloudy
-        case 3:
-            return .cloudy
-        case 45, 48:
-            return .fog
-        case 51...59:
-            return .drizzle
-        case 61...67, 80...82:
-            return .rain
-        case 71...77, 85, 86:
-            return .snow
-        case 95...99:
-            return .storm
-        default:
-            return .clear
+        case 0: return .clear
+        case 1, 2: return .partlyCloudy
+        case 3: return .cloudy
+        case 45, 48: return .fog
+        case 51...59: return .drizzle
+        case 61...67, 80...82: return .rain
+        case 71...77, 85, 86: return .snow
+        case 95...99: return .storm
+        default: return .clear
         }
     }
 
