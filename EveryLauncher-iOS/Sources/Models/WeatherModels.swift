@@ -3,63 +3,59 @@ import CoreLocation
 import SwiftUI
 
 enum AppStrings {
-    static var isJapanese: Bool {
-        Locale.preferredLanguages.first?.hasPrefix("ja") == true
-    }
-
     static func greeting(hour: Int) -> String {
         if hour >= 5 && hour < 10 {
-            return isJapanese ? "おはようございます" : "Good morning"
+            return "おはようございます"
         } else if hour >= 10 && hour < 18 {
-            return isJapanese ? "こんにちは" : "Hello"
+            return "こんにちは"
         } else {
-            return isJapanese ? "こんばんは" : "Good evening"
+            return "こんばんは"
         }
     }
 
-    static var apps: String { isJapanese ? "アプリ" : "Apps" }
-    static var close: String { isJapanese ? "閉じる" : "Close" }
-    static var settings: String { isJapanese ? "設定" : "Settings" }
-    static var openAlarm: String { isJapanese ? "アラームを開く" : "Open alarm" }
-    static var tapForForecast: String { isJapanese ? "タップで7日間の予報" : "Tap for 7-day forecast" }
-    static var tapForCalendar: String { isJapanese ? "タップで7日間の予定" : "Tap for 7-day calendar" }
-    static var tapToExpand: String { isJapanese ? "タップで拡大" : "Tap to expand" }
-    static var nextEvent: String { isJapanese ? "次の予定" : "Next event" }
-    static var noEvents: String { isJapanese ? "予定はありません" : "No events" }
-    static var noEvents7Days: String { isJapanese ? "今後7日間の予定はありません" : "No events in the next 7 days" }
-    static var upcomingEvents: String { isJapanese ? "今後7日間の予定" : "Upcoming events" }
-    static var calendarPermissionRequired: String { isJapanese ? "カレンダーの許可が必要です" : "Calendar permission is required" }
-    static var loadingWeather: String { isJapanese ? "天気を取得中…" : "Loading weather…" }
-    static var unableToGetWeather: String { isJapanese ? "天気を取得できません" : "Unable to get weather" }
-    static var weatherNext24Hours: String { isJapanese ? "今後24時間の天気" : "Weather for the next 24 hours" }
-    static var forecast7Days: String { isJapanese ? "7日間の天気予報" : "7-day forecast" }
-    static var today: String { isJapanese ? "今日" : "Today" }
-    static var tomorrow: String { isJapanese ? "明日" : "Tomorrow" }
-    static var now: String { isJapanese ? "現在" : "Now" }
-    static var noTitle: String { isJapanese ? "(タイトルなし)" : "(No title)" }
-    static var allDay: String { isJapanese ? "終日" : "All day" }
+    static let apps = "アプリ"
+    static let close = "閉じる"
+    static let settings = "設定"
+    static let openAlarm = "アラームを開く"
+    static let tapForForecast = "タップで7日間の予報"
+    static let tapForCalendar = "タップで7日間の予定"
+    static let tapToExpand = "タップで拡大"
+    static let nextEvent = "次の予定"
+    static let noEvents = "予定はありません"
+    static let noEvents7Days = "今後7日間の予定はありません"
+    static let upcomingEvents = "今後7日間の予定"
+    static let calendarPermissionRequired = "カレンダーの許可が必要です"
+    static let loadingWeather = "天気を取得中…"
+    static let unableToGetWeather = "天気を取得できません"
+    static let weatherNext24Hours = "今後24時間の天気"
+    static let forecast7Days = "7日間の天気予報"
+    static let today = "今日"
+    static let tomorrow = "明日"
+    static let now = "現在"
+    static let noTitle = "(タイトルなし)"
+    static let allDay = "終日"
 
-    static var timer: String { isJapanese ? "タイマー" : "Timer" }
-    static var stopwatch: String { isJapanese ? "ストップウォッチ" : "Stopwatch" }
-    static var start: String { isJapanese ? "開始" : "Start" }
-    static var pause: String { isJapanese ? "一時停止" : "Pause" }
-    static var resume: String { isJapanese ? "再開" : "Resume" }
-    static var stop: String { isJapanese ? "停止" : "Stop" }
-    static var reset: String { isJapanese ? "リセット" : "Reset" }
-    static var setTime: String { isJapanese ? "時間を設定" : "Set time" }
-    static var timerDuration: String { isJapanese ? "タイマーの時間" : "Timer duration" }
-    static var set: String { isJapanese ? "セット" : "Set" }
-    static var cancel: String { isJapanese ? "キャンセル" : "Cancel" }
-    static var hoursUnit: String { isJapanese ? "時間" : "Hours" }
-    static var minutesUnit: String { isJapanese ? "分" : "Minutes" }
-    static var secondsUnit: String { isJapanese ? "秒" : "Seconds" }
+    static let timer = "タイマー"
+    static let stopwatch = "ストップウォッチ"
+    static let start = "開始"
+    static let pause = "一時停止"
+    static let resume = "再開"
+    static let stop = "停止"
+    static let reset = "リセット"
+    static let setTime = "時間を設定"
+    static let timerDuration = "タイマーの時間"
+    static let set = "セット"
+    static let cancel = "キャンセル"
+    static let hoursUnit = "時間"
+    static let minutesUnit = "分"
+    static let secondsUnit = "秒"
 
     static func minutesPreset(_ m: Int) -> String {
-        isJapanese ? "\(m)分" : "\(m) min"
+        "\(m)分"
     }
 
     static func highLow(high: Int, low: Int) -> String {
-        isJapanese ? "最高 \(high)°C / 最低 \(low)°C" : "High \(high)°C / Low \(low)°C"
+        "最高 \(high)°C / 最低 \(low)°C"
     }
 }
 
@@ -81,16 +77,15 @@ enum WeatherCondition: String {
     }
 
     var label: String {
-        let ja = AppStrings.isJapanese
         switch self {
-        case .clear: return ja ? "晴れ" : "Sunny"
-        case .partlyCloudy: return ja ? "晴れ時々くもり" : "Partly cloudy"
-        case .cloudy: return ja ? "くもり" : "Cloudy"
-        case .fog: return ja ? "霧" : "Fog"
-        case .drizzle: return ja ? "霧雨" : "Drizzle"
-        case .rain: return ja ? "雨" : "Rain"
-        case .snow: return ja ? "雪" : "Snow"
-        case .storm: return ja ? "雷雨" : "Thunderstorm"
+        case .clear: return "晴れ"
+        case .partlyCloudy: return "晴れ時々くもり"
+        case .cloudy: return "くもり"
+        case .fog: return "霧"
+        case .drizzle: return "霧雨"
+        case .rain: return "雨"
+        case .snow: return "雪"
+        case .storm: return "雷雨"
         }
     }
 
@@ -207,12 +202,7 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
             for i in startIndex..<endIndex {
                 let rawTime = decoded.hourly.time[i]
                 let hourNum = Int(rawTime.dropFirst(11).prefix(2)) ?? 0
-                let hourLabel: String
-                if i == startIndex {
-                    hourLabel = AppStrings.now
-                } else {
-                    hourLabel = AppStrings.isJapanese ? "\(hourNum)時" : "\(hourNum):00"
-                }
+                let hourLabel = (i == startIndex) ? AppStrings.now : "\(hourNum)時"
 
                 hourlyList.append(
                     HourForecast(
@@ -225,10 +215,14 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
                 )
             }
 
+            let jaLocale = Locale(identifier: "ja_JP")
             let inputFmt = DateFormatter()
+            inputFmt.locale = Locale(identifier: "en_US_POSIX")
             inputFmt.dateFormat = "yyyy-MM-dd"
+
             let outFmt = DateFormatter()
-            outFmt.dateFormat = AppStrings.isJapanese ? "M月d日 (E)" : "MMM d (EEE)"
+            outFmt.locale = jaLocale
+            outFmt.dateFormat = "M月d日 (E)"
 
             var dailyList: [DayForecast] = []
             for i in 0..<decoded.daily.time.count {
