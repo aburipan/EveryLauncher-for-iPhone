@@ -130,13 +130,18 @@ final class CalendarViewModel: ObservableObject {
         let predicate = store.predicateForEvents(withStart: now, end: sevenDaysLater, calendars: nil)
         let ekEvents = store.events(matching: predicate).sorted { $0.startDate < $1.startDate }
 
+        let jaLocale = Locale(identifier: "ja_JP")
+
         let dateTimeFmt = DateFormatter()
+        dateTimeFmt.locale = jaLocale
         dateTimeFmt.dateFormat = "M/d(E) HH:mm"
 
         let timeOnlyFmt = DateFormatter()
+        timeOnlyFmt.locale = jaLocale
         timeOnlyFmt.dateFormat = "HH:mm"
 
         let dayFmt = DateFormatter()
+        dayFmt.locale = jaLocale
         dayFmt.dateFormat = "M/d(E)"
 
         self.events = ekEvents.prefix(25).map { ev in
@@ -166,7 +171,7 @@ final class CalendarViewModel: ObservableObject {
     }
 }
 
-// MARK: - Timer & Stopwatch Controller (実時刻差分計測 + バックグラウンド音声維持 + アラーム再生)
+// MARK: - Timer & Stopwatch Controller
 @MainActor
 final class TimerControllerModel: ObservableObject {
     enum TimerState { case idle, running, paused, done }
@@ -183,7 +188,6 @@ final class TimerControllerModel: ObservableObject {
     @Published var pickerMinutes: Int = 5
     @Published var pickerSeconds: Int = 0
 
-    // バックグラウンド移行後も正確に算出するための基準時刻
     private var timerEndDate: Date?
     private var stopwatchStartDate: Date?
     private var stopwatchAccumulated: TimeInterval = 0
@@ -191,7 +195,6 @@ final class TimerControllerModel: ObservableObject {
     func recalculate() {
         let now = Date()
 
-        // ストップウォッチ経過時間の再計算
         if stopwatchRunning, let start = stopwatchStartDate {
             let totalElapsed = stopwatchAccumulated + max(0, now.timeIntervalSince(start))
             let newTenths = Int((totalElapsed * 10.0).rounded(.down))
@@ -200,7 +203,6 @@ final class TimerControllerModel: ObservableObject {
             }
         }
 
-        // タイマー残り時間の再計算
         if timerState == .running, let end = timerEndDate {
             let remaining = end.timeIntervalSince(now)
             if remaining <= 0 {
@@ -423,7 +425,8 @@ struct ContentView: View {
                 hour: currentHour
             )
 
-            VStack(spacing: 10) {
+            // TabView自体は画面端まで広げ、各ページの内部で左右余白を持たせることでスワイプ時のギッチギチ感を解消
+            VStack(spacing: 8) {
                 TabView(selection: $currentPage) {
                     ForecastHourlyPageView(weatherVM: weatherVM)
                         .tag(0)
@@ -475,8 +478,7 @@ struct ContentView: View {
                 .padding(.bottom, 12)
                 .opacity(activeOverlay == nil ? 1 : 0)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
+            .padding(.top, 10)
 
             if let overlay = activeOverlay {
                 OverlayContainerView(
@@ -548,7 +550,7 @@ struct OverlayContainerView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 28)
                 .padding(.top, max(geo.safeAreaInsets.top + 56, 68))
                 .padding(.bottom, max(geo.safeAreaInsets.bottom + 20, 24))
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
@@ -559,7 +561,7 @@ struct OverlayContainerView: View {
                 }
                 .buttonStyle(LauncherPillStyle(mode: .standard))
                 .padding(.top, max(geo.safeAreaInsets.top + 10, 20))
-                .padding(.trailing, 20)
+                .padding(.trailing, 24)
             }
         }
         .ignoresSafeArea()
@@ -571,18 +573,20 @@ struct ExpandedClockContent: View {
 
     private var timeStr: String {
         let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "ja_JP")
         fmt.dateFormat = "H:mm"
         return fmt.string(from: now)
     }
 
     private var dateStr: String {
         let fmt = DateFormatter()
-        fmt.dateFormat = AppStrings.isJapanese ? "yyyy年M月d日 EEEE" : "EEEE, MMMM d, yyyy"
+        fmt.locale = Locale(identifier: "ja_JP")
+        fmt.dateFormat = "yyyy年M月d日 EEEE"
         return fmt.string(from: now)
     }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             Text(timeStr)
                 .font(.system(size: 96, weight: .ultraLight))
                 .minimumScaleFactor(0.5)
@@ -602,14 +606,14 @@ struct Expanded7DayForecastContent: View {
     @ObservedObject var weatherVM: WeatherViewModel
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 18) {
             Text(AppStrings.forecast7Days)
                 .font(.title3.weight(.semibold))
                 .foregroundColor(.white)
 
             if let w = weatherVM.weather, !w.daily.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 14) {
                         ForEach(Array(w.daily.enumerated()), id: \.element.id) { index, day in
                             VStack(spacing: 8) {
                                 Text(day.dateLabel)
@@ -639,8 +643,8 @@ struct Expanded7DayForecastContent: View {
                                     .foregroundColor(.white.opacity(0.85))
                             }
                             .padding(.vertical, 16)
-                            .padding(.horizontal, 10)
-                            .frame(width: 108)
+                            .padding(.horizontal, 12)
+                            .frame(width: 112)
                             .glassCard(
                                 cornerRadius: 20,
                                 highlight: index == 0 ? Color.white.opacity(0.26) : .clear
@@ -773,13 +777,15 @@ struct HomePageView: View {
 
     private var timeString: String {
         let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "ja_JP")
         fmt.dateFormat = "H:mm"
         return fmt.string(from: now)
     }
 
     private var dateString: String {
         let fmt = DateFormatter()
-        fmt.dateFormat = AppStrings.isJapanese ? "yyyy年M月d日 EEEE" : "EEEE, MMMM d, yyyy"
+        fmt.locale = Locale(identifier: "ja_JP")
+        fmt.dateFormat = "yyyy年M月d日 EEEE"
         return fmt.string(from: now)
     }
 
@@ -788,21 +794,23 @@ struct HomePageView: View {
             let isLandscape = geo.size.width > geo.size.height
             Group {
                 if isLandscape {
-                    HStack(alignment: .center, spacing: 24) {
+                    HStack(alignment: .center, spacing: 28) {
                         clockColumn
                             .frame(maxWidth: .infinity, alignment: .leading)
                         infoColumn
                             .frame(maxWidth: .infinity)
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: 20) {
-                        Spacer(minLength: 8)
+                    VStack(alignment: .leading, spacing: 24) {
+                        Spacer(minLength: 10)
                         clockColumn
                         infoColumn
-                        Spacer(minLength: 8)
+                        Spacer(minLength: 10)
                     }
                 }
             }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 8)
             .frame(width: geo.size.width, height: geo.size.height)
         }
     }
@@ -840,19 +848,19 @@ struct HomePageView: View {
                 onOpenApps()
             }
             .buttonStyle(LauncherPillStyle(mode: .standard))
-            .padding(.top, 20)
+            .padding(.top, 22)
         }
     }
 
     private var infoColumn: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             Button(action: onOpenForecast) {
                 HStack(spacing: 14) {
                     if let w = weatherVM.weather {
                         Text(w.condition.emoji(isDay: w.isDay))
                             .font(.system(size: 36))
 
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 4) {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text("\(w.currentTemp)°C")
                                     .font(.system(size: 32, weight: .light))
@@ -875,7 +883,7 @@ struct HomePageView: View {
                         .foregroundColor(.white.opacity(0.6))
                 }
                 .foregroundColor(.white)
-                .padding(18)
+                .padding(20)
                 .glassCard()
             }
             .buttonStyle(.plain)
@@ -909,7 +917,7 @@ struct HomePageView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
+            .padding(20)
             .glassCard()
             .contentShape(Rectangle())
             .onTapGesture(perform: onOpenCalendar)
@@ -923,22 +931,23 @@ struct CalendarPageView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 Text(AppStrings.upcomingEvents)
                     .font(.title3.weight(.semibold))
                     .foregroundColor(.white)
-                    .padding(.top, 8)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
 
                 if calendarVM.events.isEmpty {
                     Text(calendarVM.permissionGranted ? AppStrings.noEvents7Days : AppStrings.calendarPermissionRequired)
                         .font(.subheadline)
                         .foregroundColor(.white.opacity(0.8))
-                        .padding(18)
+                        .padding(20)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassCard(cornerRadius: 18)
+                        .glassCard(cornerRadius: 20)
                 } else {
                     ForEach(calendarVM.events) { event in
-                        VStack(alignment: .leading, spacing: 5) {
+                        VStack(alignment: .leading, spacing: 6) {
                             HorizontallyScrollableText(
                                 text: event.title,
                                 font: .headline,
@@ -950,13 +959,14 @@ struct CalendarPageView: View {
                                 color: .white.opacity(0.78)
                             )
                         }
-                        .padding(16)
+                        .padding(18)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .glassCard(cornerRadius: 18)
+                        .glassCard(cornerRadius: 20)
                     }
                 }
             }
-            .padding(.bottom, 20)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
         }
     }
 }
@@ -972,18 +982,19 @@ struct ToolsPageView: View {
     var body: some View {
         GeometryReader { geo in
             let isLandscape = geo.size.width > geo.size.height
-            VStack(spacing: 14) {
+            VStack(spacing: 16) {
                 if isLandscape {
-                    HStack(spacing: 16) {
+                    HStack(spacing: 18) {
                         stopwatchCard
                         timerCard
                     }
                 } else {
                     ScrollView(showsIndicators: false) {
-                        VStack(spacing: 16) {
+                        VStack(spacing: 18) {
                             stopwatchCard
                             timerCard
                         }
+                        .padding(.top, 6)
                     }
                 }
 
@@ -993,13 +1004,16 @@ struct ToolsPageView: View {
                     }
                 }
                 .buttonStyle(LauncherPillStyle(mode: .standard))
+                .padding(.bottom, 4)
             }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 8)
             .frame(width: geo.size.width, height: geo.size.height)
         }
     }
 
     private var stopwatchCard: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             HStack {
                 Text(AppStrings.stopwatch)
                     .font(.headline)
@@ -1010,7 +1024,7 @@ struct ToolsPageView: View {
                     .foregroundColor(.white.opacity(0.55))
             }
 
-            Spacer(minLength: 2)
+            Spacer(minLength: 4)
 
             Text(timerModel.formatStopwatch())
                 .font(.system(size: 48, weight: .thin))
@@ -1019,7 +1033,7 @@ struct ToolsPageView: View {
                 .monospacedDigit()
                 .foregroundColor(.white)
 
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button(timerModel.stopwatchRunning ? AppStrings.pause : AppStrings.start) {
                     timerModel.toggleStopwatch()
                 }
@@ -1031,9 +1045,9 @@ struct ToolsPageView: View {
                 .buttonStyle(LauncherPillStyle(mode: .standard))
             }
 
-            Spacer(minLength: 2)
+            Spacer(minLength: 4)
         }
-        .padding(20)
+        .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .glassCard()
         .contentShape(Rectangle())
@@ -1041,7 +1055,7 @@ struct ToolsPageView: View {
     }
 
     private var timerCard: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
             HStack {
                 Text(AppStrings.timer)
                     .font(.headline)
@@ -1052,7 +1066,7 @@ struct ToolsPageView: View {
                     .foregroundColor(.white.opacity(0.55))
             }
 
-            Spacer(minLength: 2)
+            Spacer(minLength: 4)
 
             Text(timerModel.formatTimer())
                 .font(.system(size: 52, weight: .thin))
@@ -1064,7 +1078,7 @@ struct ToolsPageView: View {
                     timerModel.openPicker()
                 }
 
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Button(timerPrimaryLabel) {
                     timerModel.primaryAction()
                 }
@@ -1090,9 +1104,9 @@ struct ToolsPageView: View {
                 .buttonStyle(LauncherPillStyle(mode: .compact))
             }
 
-            Spacer(minLength: 2)
+            Spacer(minLength: 4)
         }
-        .padding(20)
+        .padding(22)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .glassCard()
         .contentShape(Rectangle())
@@ -1186,44 +1200,47 @@ struct TimerDurationPickerSheet: View {
     }
 }
 
-// MARK: - Page 0: 24-Hour Forecast Page
+// MARK: - Page 0: 24-Hour Forecast Page (縦画面で1画面あたり約8時間分のサイズ感＆ゆったり余白)
 struct ForecastHourlyPageView: View {
     @ObservedObject var weatherVM: WeatherViewModel
 
     var body: some View {
         GeometryReader { geo in
             let isLandscape = geo.size.width > geo.size.height
+            let rowSpacing: CGFloat = 12
+            let availableHeight = max(460, geo.size.height - 62)
+            let rowHeight = max(60, (availableHeight - rowSpacing * 7) / 8.0)
 
             VStack(alignment: .leading, spacing: 14) {
                 Text(AppStrings.weatherNext24Hours)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .foregroundColor(.white)
-                    .padding(.top, 8)
+                    .padding(.top, 10)
 
                 if let w = weatherVM.weather, !w.hourly.isEmpty {
                     if isLandscape {
                         ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 10) {
+                            HStack(spacing: 12) {
                                 ForEach(Array(w.hourly.enumerated()), id: \.element.id) { index, item in
-                                    VStack(spacing: 8) {
+                                    VStack(spacing: 10) {
                                         Text(item.timeLabel)
-                                            .font(.caption)
+                                            .font(.subheadline)
                                             .foregroundColor(.white.opacity(0.85))
 
                                         Text(item.condition.emoji(isDay: item.isDay))
-                                            .font(.title2)
+                                            .font(.title)
 
                                         Text("\(item.temperature)°C")
                                             .font(.headline)
                                             .foregroundColor(.white)
 
                                         Text("💧\(item.precipitationProbability)%")
-                                            .font(.caption2)
+                                            .font(.caption)
                                             .foregroundColor(.white.opacity(0.8))
                                     }
-                                    .frame(width: 76, height: 132)
+                                    .frame(width: 86, height: 148)
                                     .glassCard(
-                                        cornerRadius: 18,
+                                        cornerRadius: 20,
                                         highlight: index == 0 ? Color.white.opacity(0.24) : .clear
                                     )
                                 }
@@ -1231,37 +1248,39 @@ struct ForecastHourlyPageView: View {
                         }
                     } else {
                         ScrollView(.vertical, showsIndicators: false) {
-                            VStack(spacing: 10) {
+                            VStack(spacing: rowSpacing) {
                                 ForEach(Array(w.hourly.enumerated()), id: \.element.id) { index, item in
-                                    HStack(spacing: 14) {
+                                    HStack(spacing: 16) {
                                         Text(item.timeLabel)
-                                            .font(.subheadline.weight(.medium))
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .monospacedDigit()
                                             .foregroundColor(.white)
                                             .frame(width: 56, alignment: .leading)
 
                                         Text(item.condition.emoji(isDay: item.isDay))
-                                            .font(.title3)
+                                            .font(.system(size: 28))
 
                                         Text(item.condition.label)
-                                            .font(.subheadline)
-                                            .foregroundColor(.white.opacity(0.85))
+                                            .font(.system(size: 15, weight: .regular))
+                                            .foregroundColor(.white.opacity(0.88))
                                             .lineLimit(1)
 
                                         Spacer()
 
                                         Text("💧\(item.precipitationProbability)%")
-                                            .font(.caption)
-                                            .foregroundColor(.white.opacity(0.8))
+                                            .font(.system(size: 13, weight: .medium))
+                                            .foregroundColor(.white.opacity(0.82))
 
                                         Text("\(item.temperature)°C")
-                                            .font(.headline)
+                                            .font(.system(size: 20, weight: .semibold))
+                                            .monospacedDigit()
                                             .foregroundColor(.white)
-                                            .frame(width: 48, alignment: .trailing)
+                                            .frame(width: 54, alignment: .trailing)
                                     }
-                                    .padding(.horizontal, 16)
-                                    .padding(.vertical, 12)
+                                    .padding(.horizontal, 20)
+                                    .frame(height: rowHeight)
                                     .glassCard(
-                                        cornerRadius: 16,
+                                        cornerRadius: 18,
                                         highlight: index == 0 ? Color.white.opacity(0.24) : .clear
                                     )
                                 }
@@ -1273,7 +1292,7 @@ struct ForecastHourlyPageView: View {
                     Text(weatherVM.statusMessage)
                         .font(.subheadline)
                         .foregroundColor(.white.opacity(0.85))
-                        .padding(18)
+                        .padding(20)
                         .glassCard()
                 }
 
@@ -1281,6 +1300,7 @@ struct ForecastHourlyPageView: View {
                     Spacer()
                 }
             }
+            .padding(.horizontal, 24)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
     }
