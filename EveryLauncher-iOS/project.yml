@@ -6,15 +6,21 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.9"
-    PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher
-    ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
 targets:
   EveryLauncher:
     type: application
     platform: iOS
     sources:
       - path: Sources
+      - path: Shared
       - path: Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: EveryLauncherWidget
+        embed: true
     info:
       path: Info.plist
       properties:
@@ -24,6 +30,26 @@ targets:
         UILaunchScreen: {}
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
+        NSSupportsLiveActivities: true
         NSLocationWhenInUseUsageDescription: "現在地の天気予報を表示するために位置情報を使用します。"
         NSCalendarsUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
         NSCalendarsFullAccessUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
+
+  EveryLauncherWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: WidgetExtension
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher.widget
+        SKIP_INSTALL: YES
+    info:
+      path: WidgetInfo.plist
+      properties:
+        CFBundleDisplayName: EveryLauncherWidget
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "1"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
