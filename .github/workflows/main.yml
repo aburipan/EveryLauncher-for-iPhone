@@ -23,13 +23,10 @@ jobs:
             cd EveryLauncher-iOS
           fi
 
-          # ルート直下に置かれたファイルを現在のプロジェクト階層へ同期
           [ -f "$ROOT_DIR/icon.png" ] && [ ! -f "icon.png" ] && cp "$ROOT_DIR/icon.png" .
           [ -d "$ROOT_DIR/Shared" ] && [ ! -d "Shared" ] && cp -r "$ROOT_DIR/Shared" .
-          [ -d "$ROOT_DIR/WidgetExtension" ] && [ ! -d "WidgetExtension" ] && cp -r "$ROOT_DIR/WidgetExtension" .
           [ -f "$ROOT_DIR/Sources/Models/LiveActivityManager.swift" ] && [ ! -f "Sources/Models/LiveActivityManager.swift" ] && cp "$ROOT_DIR/Sources/Models/LiveActivityManager.swift" Sources/Models/
 
-          # 不足しているフォルダ・ファイルを自動生成
           mkdir -p Shared WidgetExtension Sources/Models Assets.xcassets/AppIcon.appiconset
 
           if [ ! -f "Shared/TimerActivityAttributes.swift" ]; then
@@ -72,8 +69,7 @@ jobs:
           EOF
           fi
 
-          if [ ! -f "WidgetExtension/EveryLauncherWidget.swift" ]; then
-            cat << 'EOF' > WidgetExtension/EveryLauncherWidget.swift
+          cat << 'EOF' > WidgetExtension/EveryLauncherWidget.swift
           import WidgetKit
           import SwiftUI
           import ActivityKit
@@ -88,20 +84,21 @@ jobs:
           struct EveryLauncherLiveActivity: Widget {
               var body: some WidgetConfiguration {
                   ActivityConfiguration(for: TimerActivityAttributes.self) { context in
-                      HStack(spacing: 14) {
+                      HStack(spacing: 12) {
                           Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
-                              .font(.title2)
+                              .font(.title3)
                               .foregroundColor(.yellow)
 
-                          VStack(alignment: .leading, spacing: 2) {
-                              Text(context.state.title)
-                                  .font(.caption)
-                                  .foregroundColor(.secondary)
-                              LiveTimeTextView(state: context.state, fontSize: 28)
-                          }
+                          Text(context.state.title)
+                              .font(.subheadline.weight(.medium))
+                              .foregroundColor(.white)
+
                           Spacer()
+
+                          LiveTimeTextView(state: context.state, fontSize: 24, isCompact: false)
                       }
-                      .padding(16)
+                      .padding(.horizontal, 16)
+                      .padding(.vertical, 12)
                       .activityBackgroundTint(Color.black.opacity(0.85))
                       .activitySystemActionForegroundColor(.white)
 
@@ -110,36 +107,27 @@ jobs:
                           DynamicIslandExpandedRegion(.leading) {
                               HStack(spacing: 6) {
                                   Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
+                                      .font(.subheadline)
                                       .foregroundColor(.yellow)
                                   Text(context.state.title)
                                       .font(.subheadline.weight(.medium))
                                       .foregroundColor(.white)
+                                      .lineLimit(1)
                               }
-                              .padding(.leading, 4)
                           }
 
                           DynamicIslandExpandedRegion(.trailing) {
-                              LiveTimeTextView(state: context.state, fontSize: 26)
-                                  .padding(.trailing, 4)
-                          }
-
-                          DynamicIslandExpandedRegion(.bottom) {
-                              HStack {
-                                  Text(context.state.isRunning ? "Running" : "Paused")
-                                      .font(.caption)
-                                      .foregroundColor(.white.opacity(0.7))
-                                  Spacer()
-                              }
-                              .padding(.horizontal, 4)
+                              LiveTimeTextView(state: context.state, fontSize: 22, isCompact: false)
                           }
                       } compactLeading: {
                           Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
+                              .font(.caption2)
                               .foregroundColor(.yellow)
                       } compactTrailing: {
-                          LiveTimeTextView(state: context.state, fontSize: 14)
-                              .frame(minWidth: 44)
+                          LiveTimeTextView(state: context.state, fontSize: 13, isCompact: true)
                       } minimal: {
                           Image(systemName: context.state.mode == "timer" ? "timer" : "stopwatch")
+                              .font(.caption2)
                               .foregroundColor(.yellow)
                       }
                   }
@@ -149,6 +137,25 @@ jobs:
           struct LiveTimeTextView: View {
               let state: TimerActivityAttributes.ContentState
               let fontSize: CGFloat
+              let isCompact: Bool
+
+              private var hasHours: Bool {
+                  if state.isRunning {
+                      if state.mode == "timer", let end = state.endDate {
+                          return end.timeIntervalSinceNow >= 3600
+                      } else if state.mode == "stopwatch", let start = state.startDate {
+                          return Date.now.timeIntervalSince(start) >= 3600
+                      }
+                  }
+                  return state.pausedText.filter({ $0 == ":" }).count >= 2
+              }
+
+              private var compactWidth: CGFloat {
+                  if !state.isRunning && state.mode == "stopwatch" {
+                      return 52
+                  }
+                  return hasHours ? 56 : 42
+              }
 
               var body: some View {
                   Group {
@@ -166,14 +173,16 @@ jobs:
                           Text(state.pausedText)
                       }
                   }
-                  .font(.system(size: fontSize, weight: .light))
+                  .font(.system(size: fontSize, weight: .medium))
                   .monospacedDigit()
                   .foregroundColor(.white)
                   .lineLimit(1)
+                  .minimumScaleFactor(0.75)
+                  .multilineTextAlignment(.trailing)
+                  .frame(width: isCompact ? compactWidth : nil, alignment: .trailing)
               }
           }
           EOF
-          fi
 
           if [ ! -f "Sources/Models/LiveActivityManager.swift" ]; then
             cat << 'EOF' > Sources/Models/LiveActivityManager.swift
@@ -220,7 +229,196 @@ jobs:
           EOF
           fi
 
-          # AppIcon 生成
+          # バックグラウンド動作維持＆タイマーアラーム再生マネージャーを自動生成
+          cat << 'EOF' > Sources/Models/BackgroundAudioAlarmManager.swift
+          import Foundation
+          import AVFoundation
+          import UserNotifications
+
+          @MainActor
+          final class BackgroundAudioAlarmManager {
+              static let shared = BackgroundAudioAlarmManager()
+
+              private var keepAlivePlayer: AVAudioPlayer?
+              private var alarmPlayer: AVAudioPlayer?
+              private var autoStopWorkItem: DispatchWorkItem?
+
+              private let silenceURL: URL
+              private let alarmURL: URL
+              private let notificationID = "jp.aburipan.everylauncher.timer.done"
+
+              private init() {
+                  let tmp = FileManager.default.temporaryDirectory
+                  silenceURL = tmp.appendingPathComponent("el_keepalive_silence.wav")
+                  alarmURL = tmp.appendingPathComponent("el_timer_alarm.wav")
+                  prepareAudioFiles()
+              }
+
+              func requestNotificationPermission() {
+                  UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+              }
+
+              func scheduleTimerNotification(in seconds: TimeInterval) {
+                  cancelTimerNotification()
+                  let interval = max(1.0, seconds)
+
+                  let content = UNMutableNotificationContent()
+                  content.title = "Every Launcher"
+                  content.body = AppStrings.isJapanese ? "タイマーが終了しました" : "Timer finished"
+                  content.sound = .default
+                  content.interruptionLevel = .timeSensitive
+
+                  let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
+                  let request = UNNotificationRequest(identifier: notificationID, content: content, trigger: trigger)
+                  UNUserNotificationCenter.current().add(request)
+              }
+
+              func cancelTimerNotification() {
+                  let center = UNUserNotificationCenter.current()
+                  center.removePendingNotificationRequests(withIdentifiers: [notificationID])
+                  center.removeDeliveredNotifications(withIdentifiers: [notificationID])
+              }
+
+              func startBackgroundKeepAlive() {
+                  if alarmPlayer?.isPlaying == true { return }
+                  if keepAlivePlayer?.isPlaying == true { return }
+
+                  do {
+                      let session = AVAudioSession.sharedInstance()
+                      try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+                      try session.setActive(true)
+
+                      let player = try AVAudioPlayer(contentsOf: silenceURL)
+                      player.numberOfLoops = -1
+                      player.volume = 0.0
+                      player.prepareToPlay()
+                      player.play()
+                      keepAlivePlayer = player
+                  } catch {}
+              }
+
+              func stopBackgroundKeepAlive() {
+                  keepAlivePlayer?.stop()
+                  keepAlivePlayer = nil
+                  if alarmPlayer?.isPlaying != true {
+                      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+                  }
+              }
+
+              func startAlarm() {
+                  keepAlivePlayer?.stop()
+                  keepAlivePlayer = nil
+                  autoStopWorkItem?.cancel()
+
+                  do {
+                      let session = AVAudioSession.sharedInstance()
+                      try session.setCategory(.playback, mode: .default, options: [.duckOthers])
+                      try session.setActive(true)
+
+                      let player = try AVAudioPlayer(contentsOf: alarmURL)
+                      player.numberOfLoops = -1
+                      player.volume = 1.0
+                      player.prepareToPlay()
+                      player.play()
+                      alarmPlayer = player
+                  } catch {}
+
+                  let item = DispatchWorkItem { [weak self] in
+                      Task { @MainActor in
+                          self?.stopAlarm()
+                      }
+                  }
+                  autoStopWorkItem = item
+                  DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: item)
+              }
+
+              func stopAlarm() {
+                  autoStopWorkItem?.cancel()
+                  autoStopWorkItem = nil
+                  alarmPlayer?.stop()
+                  alarmPlayer = nil
+                  try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+              }
+
+              private func prepareAudioFiles() {
+                  if !FileManager.default.fileExists(atPath: silenceURL.path) {
+                      let data = buildWavData(duration: 1.0, isAlarm: false)
+                      try? data.write(to: silenceURL)
+                  }
+                  if !FileManager.default.fileExists(atPath: alarmURL.path) {
+                      let data = buildWavData(duration: 1.25, isAlarm: true)
+                      try? data.write(to: alarmURL)
+                  }
+              }
+
+              private func buildWavData(duration: Double, isAlarm: Bool) -> Data {
+                  let sampleRate = 44100
+                  let numSamples = Int(Double(sampleRate) * duration)
+                  let dataSize = UInt32(numSamples * 2)
+                  let riffSize = 36 + dataSize
+
+                  var data = Data(capacity: 44 + Int(dataSize))
+                  data.append(contentsOf: "RIFF".utf8)
+                  data.append(uint32LE: riffSize)
+                  data.append(contentsOf: "WAVE".utf8)
+                  data.append(contentsOf: "fmt ".utf8)
+                  data.append(uint32LE: 16)
+                  data.append(uint16LE: 1)
+                  data.append(uint16LE: 1)
+                  data.append(uint32LE: UInt32(sampleRate))
+                  data.append(uint32LE: UInt32(sampleRate * 2))
+                  data.append(uint16LE: 2)
+                  data.append(uint16LE: 16)
+                  data.append(contentsOf: "data".utf8)
+                  data.append(uint32LE: dataSize)
+
+                  if !isAlarm {
+                      data.append(Data(count: Int(dataSize)))
+                      return data
+                  }
+
+                  // 4連電子アラーム音 (880Hz + 1760Hz)
+                  for i in 0..<numSamples {
+                      let t = Double(i) / Double(sampleRate)
+                      let inBeep1 = (t >= 0.00 && t < 0.11)
+                      let inBeep2 = (t >= 0.16 && t < 0.27)
+                      let inBeep3 = (t >= 0.32 && t < 0.43)
+                      let inBeep4 = (t >= 0.48 && t < 0.59)
+
+                      var sample: Int16 = 0
+                      if inBeep1 || inBeep2 || inBeep3 || inBeep4 {
+                          let localT: Double
+                          if inBeep1 { localT = t }
+                          else if inBeep2 { localT = t - 0.16 }
+                          else if inBeep3 { localT = t - 0.32 }
+                          else { localT = t - 0.48 }
+
+                          let env = min(1.0, localT / 0.008) * min(1.0, (0.11 - localT) / 0.012)
+                          let wave = 0.72 * sin(2.0 * .pi * 880.0 * t) + 0.28 * sin(2.0 * .pi * 1760.0 * t)
+                          sample = Int16(max(-32767.0, min(32767.0, wave * env * 28000.0)))
+                      }
+                      data.append(int16LE: sample)
+                  }
+                  return data
+              }
+          }
+
+          private extension Data {
+              mutating func append(uint16LE value: UInt16) {
+                  var v = value.littleEndian
+                  Swift.withUnsafeBytes(of: &v) { append(contentsOf: $0) }
+              }
+              mutating func append(uint32LE value: UInt32) {
+                  var v = value.littleEndian
+                  Swift.withUnsafeBytes(of: &v) { append(contentsOf: $0) }
+              }
+              mutating func append(int16LE value: Int16) {
+                  var v = value.littleEndian
+                  Swift.withUnsafeBytes(of: &v) { append(contentsOf: $0) }
+              }
+          }
+          EOF
+
           cat << 'EOF' > Assets.xcassets/Contents.json
           {
             "info" : {
