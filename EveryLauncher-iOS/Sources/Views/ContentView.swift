@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 import EventKit
-import AudioToolbox
 
 // MARK: - Glass Card Modifier
 struct GlassCardStyle: ViewModifier {
@@ -32,7 +31,7 @@ extension View {
     }
 }
 
-// MARK: - Horizontally Swipeable Text (長い予定タイトルや時間を横スワイプで閲覧可能にする)
+// MARK: - Horizontally Swipeable Text
 struct HorizontallyScrollableText: View {
     let text: String
     let font: Font
@@ -85,7 +84,7 @@ struct LauncherPillStyle: ButtonStyle {
     }
 }
 
-// MARK: - Calendar Manager (開始時間・終了時間の両方を取得)
+// MARK: - Calendar Manager
 struct CalendarEventItem: Identifiable {
     let id: String
     let title: String
@@ -167,7 +166,7 @@ final class CalendarViewModel: ObservableObject {
     }
 }
 
-// MARK: - Timer & Stopwatch Controller (Dynamic Island 連携付き)
+// MARK: - Timer & Stopwatch Controller (実時刻差分計測 + バックグラウンド音声維持 + アラーム再生)
 @MainActor
 final class TimerControllerModel: ObservableObject {
     enum TimerState { case idle, running, paused, done }
@@ -184,28 +183,37 @@ final class TimerControllerModel: ObservableObject {
     @Published var pickerMinutes: Int = 5
     @Published var pickerSeconds: Int = 0
 
-    private var subTick = 0
-    private var alarmTick = 0
+    // バックグラウンド移行後も正確に算出するための基準時刻
+    private var timerEndDate: Date?
+    private var stopwatchStartDate: Date?
+    private var stopwatchAccumulated: TimeInterval = 0
 
-    func tickTenth() {
-        if stopwatchRunning {
-            stopwatchTenths += 1
+    func recalculate() {
+        let now = Date()
+
+        // ストップウォッチ経過時間の再計算
+        if stopwatchRunning, let start = stopwatchStartDate {
+            let totalElapsed = stopwatchAccumulated + max(0, now.timeIntervalSince(start))
+            let newTenths = Int((totalElapsed * 10.0).rounded(.down))
+            if newTenths != stopwatchTenths {
+                stopwatchTenths = newTenths
+            }
         }
-        subTick += 1
-        if subTick >= 10 {
-            subTick = 0
-            if timerState == .running && timerRemainingSeconds > 0 {
-                timerRemainingSeconds -= 1
-                if timerRemainingSeconds == 0 {
-                    timerState = .done
-                    alarmTick = 0
-                    AudioServicesPlaySystemSound(1005)
-                    syncLiveActivity()
-                }
-            } else if timerState == .done {
-                alarmTick += 1
-                if alarmTick % 2 == 0 && alarmTick <= 60 {
-                    AudioServicesPlaySystemSound(1005)
+
+        // タイマー残り時間の再計算
+        if timerState == .running, let end = timerEndDate {
+            let remaining = end.timeIntervalSince(now)
+            if remaining <= 0 {
+                timerRemainingSeconds = 0
+                timerEndDate = nil
+                timerState = .done
+                BackgroundAudioAlarmManager.shared.cancelTimerNotification()
+                BackgroundAudioAlarmManager.shared.startAlarm()
+                syncLiveActivity()
+            } else {
+                let newSec = Int(ceil(remaining))
+                if newSec != timerRemainingSeconds {
+                    timerRemainingSeconds = newSec
                 }
             }
         }
@@ -226,9 +234,20 @@ final class TimerControllerModel: ObservableObject {
     }
 
     func setPreset(seconds: Int, startImmediately: Bool = false) {
+        BackgroundAudioAlarmManager.shared.stopAlarm()
         timerDurationSeconds = seconds
         timerRemainingSeconds = seconds
-        timerState = startImmediately ? .running : .idle
+        if startImmediately {
+            timerEndDate = Date().addingTimeInterval(TimeInterval(seconds))
+            timerState = .running
+            BackgroundAudioAlarmManager.shared.requestNotificationPermission()
+            BackgroundAudioAlarmManager.shared.scheduleTimerNotification(in: TimeInterval(seconds))
+        } else {
+            timerEndDate = nil
+            timerState = .idle
+            BackgroundAudioAlarmManager.shared.cancelTimerNotification()
+        }
+        updateBackgroundKeepAlive()
         syncLiveActivity()
     }
 
@@ -236,14 +255,22 @@ final class TimerControllerModel: ObservableObject {
         switch timerState {
         case .idle, .paused:
             if timerRemainingSeconds > 0 {
+                BackgroundAudioAlarmManager.shared.stopAlarm()
+                timerEndDate = Date().addingTimeInterval(TimeInterval(timerRemainingSeconds))
                 timerState = .running
+                BackgroundAudioAlarmManager.shared.requestNotificationPermission()
+                BackgroundAudioAlarmManager.shared.scheduleTimerNotification(in: TimeInterval(timerRemainingSeconds))
             }
         case .running:
+            recalculate()
+            timerEndDate = nil
             timerState = .paused
+            BackgroundAudioAlarmManager.shared.cancelTimerNotification()
         case .done:
             stopAndReset()
             return
         }
+        updateBackgroundKeepAlive()
         syncLiveActivity()
     }
 
@@ -252,25 +279,50 @@ final class TimerControllerModel: ObservableObject {
     }
 
     func stopAndReset() {
+        BackgroundAudioAlarmManager.shared.stopAlarm()
+        BackgroundAudioAlarmManager.shared.cancelTimerNotification()
+        timerEndDate = nil
         timerState = .idle
         timerRemainingSeconds = timerDurationSeconds
+        updateBackgroundKeepAlive()
         syncLiveActivity()
     }
 
     func toggleStopwatch() {
-        stopwatchRunning.toggle()
+        if stopwatchRunning {
+            if let start = stopwatchStartDate {
+                stopwatchAccumulated += max(0, Date().timeIntervalSince(start))
+            }
+            stopwatchStartDate = nil
+            stopwatchRunning = false
+            recalculate()
+        } else {
+            stopwatchStartDate = Date()
+            stopwatchRunning = true
+        }
+        updateBackgroundKeepAlive()
         syncLiveActivity()
     }
 
     func resetStopwatch() {
         stopwatchRunning = false
+        stopwatchStartDate = nil
+        stopwatchAccumulated = 0
         stopwatchTenths = 0
+        updateBackgroundKeepAlive()
         syncLiveActivity()
     }
 
+    private func updateBackgroundKeepAlive() {
+        if timerState == .running || stopwatchRunning {
+            BackgroundAudioAlarmManager.shared.startBackgroundKeepAlive()
+        } else if timerState != .done {
+            BackgroundAudioAlarmManager.shared.stopBackgroundKeepAlive()
+        }
+    }
+
     func syncLiveActivity() {
-        if timerState == .running {
-            let end = Date().addingTimeInterval(TimeInterval(timerRemainingSeconds))
+        if timerState == .running, let end = timerEndDate {
             LiveActivityManager.shared.update(
                 state: TimerActivityAttributes.ContentState(
                     mode: "timer",
@@ -289,14 +341,14 @@ final class TimerControllerModel: ObservableObject {
                     pausedText: formatTimer()
                 )
             )
-        } else if stopwatchRunning {
-            let start = Date().addingTimeInterval(-Double(stopwatchTenths) / 10.0)
+        } else if stopwatchRunning, let start = stopwatchStartDate {
+            let effectiveStart = start.addingTimeInterval(-stopwatchAccumulated)
             LiveActivityManager.shared.update(
                 state: TimerActivityAttributes.ContentState(
                     mode: "stopwatch",
                     title: AppStrings.stopwatch,
                     isRunning: true,
-                    startDate: start,
+                    startDate: effectiveStart,
                     pausedText: formatStopwatch()
                 )
             )
@@ -351,8 +403,8 @@ struct ContentView: View {
     @StateObject private var weatherVM = WeatherViewModel()
     @StateObject private var calendarVM = CalendarViewModel()
     @StateObject private var timerModel = TimerControllerModel()
+    @Environment(\.scenePhase) private var scenePhase
 
-    // ページ構成: 0 = 24時間天気 (左), 1 = メイン時計画面 (初期表示), 2 = 7日間の予定 (右), 3 = ツール (さらに右)
     @State private var currentPage = 1
     @State private var now = Date()
     @State private var activeOverlay: ActiveOverlay? = nil
@@ -412,7 +464,6 @@ struct ContentView: View {
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .opacity(activeOverlay == nil ? 1 : 0)
 
-                // Page Indicator Dots
                 HStack(spacing: 8) {
                     ForEach(0..<4, id: \.self) { index in
                         Capsule()
@@ -427,7 +478,6 @@ struct ContentView: View {
             .padding(.horizontal, 20)
             .padding(.top, 12)
 
-            // 位置校正済みの全画面オーバーレイ
             if let overlay = activeOverlay {
                 OverlayContainerView(
                     overlay: overlay,
@@ -453,16 +503,24 @@ struct ContentView: View {
         }
         .onReceive(fastTimer) { date in
             now = date
-            timerModel.tickTenth()
+            timerModel.recalculate()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                now = Date()
+                timerModel.recalculate()
+                timerModel.syncLiveActivity()
+            }
         }
         .onAppear {
             weatherVM.start()
             calendarVM.load()
+            BackgroundAudioAlarmManager.shared.requestNotificationPermission()
         }
     }
 }
 
-// MARK: - Fullscreen Overlay View (画面中央に厳密配置)
+// MARK: - Fullscreen Overlay View
 struct OverlayContainerView: View {
     let overlay: ActiveOverlay
     let now: Date
@@ -697,7 +755,7 @@ struct ExpandedTimerContent: View {
     }
 }
 
-// MARK: - Page 1: Home Page (メイン画面・元のバランスのフォントサイズ)
+// MARK: - Page 1: Home Page
 struct HomePageView: View {
     let now: Date
     @ObservedObject var weatherVM: WeatherViewModel
@@ -788,7 +846,6 @@ struct HomePageView: View {
 
     private var infoColumn: some View {
         VStack(spacing: 14) {
-            // 天気カード
             Button(action: onOpenForecast) {
                 HStack(spacing: 14) {
                     if let w = weatherVM.weather {
@@ -823,7 +880,6 @@ struct HomePageView: View {
             }
             .buttonStyle(.plain)
 
-            // 次の予定カード（タイトル・終了時間は横スワイプで閲覧可能）
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(AppStrings.nextEvent)
@@ -861,7 +917,7 @@ struct HomePageView: View {
     }
 }
 
-// MARK: - Page 2: Calendar Page (終了時間表示 + 横スワイプで長い予定を閲覧)
+// MARK: - Page 2: Calendar Page
 struct CalendarPageView: View {
     @ObservedObject var calendarVM: CalendarViewModel
 
@@ -905,7 +961,7 @@ struct CalendarPageView: View {
     }
 }
 
-// MARK: - Page 3: Tools Page (Stopwatch & Timer)
+// MARK: - Page 3: Tools Page
 struct ToolsPageView: View {
     @ObservedObject var timerModel: TimerControllerModel
     let onExpandStopwatch: () -> Void
@@ -1130,7 +1186,7 @@ struct TimerDurationPickerSheet: View {
     }
 }
 
-// MARK: - Page 0: 24-Hour Forecast Page (縦画面は縦並び・横画面は横並び)
+// MARK: - Page 0: 24-Hour Forecast Page
 struct ForecastHourlyPageView: View {
     @ObservedObject var weatherVM: WeatherViewModel
 
