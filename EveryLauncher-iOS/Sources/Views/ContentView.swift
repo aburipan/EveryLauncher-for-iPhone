@@ -1197,22 +1197,10 @@ struct CalendarPageView: View {
                 .buttonStyle(.plain)
             }
 
-            if hasActiveMemo {
-                Text(timerModel.liveActivityMemo)
-                    .font(.system(size: timerModel.currentMemoFontSize, weight: .medium))
-                    .foregroundColor(.white)
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.white.opacity(0.12))
-                    )
-            }
-
             TextField(
                 "",
                 text: $memoDraft,
-                prompt: Text("ロック画面に表示するメモを入力…").foregroundColor(.white.opacity(0.5)),
+                prompt: Text("メモを入力…").foregroundColor(.white.opacity(0.5)),
                 axis: .vertical
             )
             .lineLimit(1...4)
