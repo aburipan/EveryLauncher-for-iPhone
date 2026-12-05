@@ -126,7 +126,7 @@ jobs:
                       stopwatchStartDate: Date? = nil,
                       stopwatchPausedText: String,
                       memoText: String = "",
-                      memoFontSize: Double = 17.0
+                      memoFontSize: Double = 21.0
                   ) {
                       self.hasTimer = hasTimer
                       self.timerTitle = timerTitle
@@ -140,6 +140,37 @@ jobs:
                       self.stopwatchPausedText = stopwatchPausedText
                       self.memoText = memoText
                       self.memoFontSize = memoFontSize
+                  }
+
+                  enum CodingKeys: String, CodingKey {
+                      case hasTimer
+                      case timerTitle
+                      case timerIsRunning
+                      case timerEndDate
+                      case timerPausedText
+                      case hasStopwatch
+                      case stopwatchTitle
+                      case stopwatchIsRunning
+                      case stopwatchStartDate
+                      case stopwatchPausedText
+                      case memoText
+                      case memoFontSize
+                  }
+
+                  public init(from decoder: Decoder) throws {
+                      let c = try decoder.container(keyedBy: CodingKeys.self)
+                      self.hasTimer = try c.decodeIfPresent(Bool.self, forKey: .hasTimer) ?? false
+                      self.timerTitle = try c.decodeIfPresent(String.self, forKey: .timerTitle) ?? "タイマー"
+                      self.timerIsRunning = try c.decodeIfPresent(Bool.self, forKey: .timerIsRunning) ?? false
+                      self.timerEndDate = try c.decodeIfPresent(Date.self, forKey: .timerEndDate)
+                      self.timerPausedText = try c.decodeIfPresent(String.self, forKey: .timerPausedText) ?? "0:00"
+                      self.hasStopwatch = try c.decodeIfPresent(Bool.self, forKey: .hasStopwatch) ?? false
+                      self.stopwatchTitle = try c.decodeIfPresent(String.self, forKey: .stopwatchTitle) ?? "ストップウォッチ"
+                      self.stopwatchIsRunning = try c.decodeIfPresent(Bool.self, forKey: .stopwatchIsRunning) ?? false
+                      self.stopwatchStartDate = try c.decodeIfPresent(Date.self, forKey: .stopwatchStartDate)
+                      self.stopwatchPausedText = try c.decodeIfPresent(String.self, forKey: .stopwatchPausedText) ?? "0:00.0"
+                      self.memoText = try c.decodeIfPresent(String.self, forKey: .memoText) ?? ""
+                      self.memoFontSize = try c.decodeIfPresent(Double.self, forKey: .memoFontSize) ?? 21.0
                   }
               }
 
@@ -168,9 +199,10 @@ jobs:
                   ActivityConfiguration(for: TimerActivityAttributes.self) { context in
                       let trimmedMemo = context.state.memoText.trimmingCharacters(in: .whitespacesAndNewlines)
                       if !trimmedMemo.isEmpty {
-                          // メモ設定時：ロック画面・バナーはメモのみを指定フォントサイズで表示
-                          let fontSize = CGFloat(context.state.memoFontSize > 0 ? context.state.memoFontSize : 17.0)
-                          let maxLines = fontSize >= 26 ? 2 : (fontSize >= 21 ? 3 : 4)
+                          // メモ設定時：ロック画面バナーの高さ上限内に確実に収まるサイズ・行数で表示
+                          let rawFontSize = CGFloat(context.state.memoFontSize > 0 ? context.state.memoFontSize : 21.0)
+                          let fontSize = min(rawFontSize, 32.0)
+                          let maxLines = fontSize >= 26 ? 2 : 3
 
                           VStack(alignment: .leading, spacing: 6) {
                               HStack(spacing: 6) {
@@ -190,8 +222,8 @@ jobs:
                                   .font(.system(size: fontSize, weight: .medium))
                                   .foregroundColor(.white)
                                   .lineLimit(maxLines)
-                                  .minimumScaleFactor(0.85)
-                                  .fixedSize(horizontal: false, vertical: true)
+                                  .minimumScaleFactor(0.75)
+                                  .frame(maxWidth: .infinity, alignment: .leading)
                           }
                           .padding(.horizontal, 16)
                           .padding(.vertical, 14)
@@ -209,7 +241,7 @@ jobs:
 
                   } dynamicIsland: { context in
                       let trimmedMemo = context.state.memoText.trimmingCharacters(in: .whitespacesAndNewlines)
-                      let isMemoOnly = !context.state.hasTimer && !context.state.hasStopwatch && !trimmedMemo.isEmpty
+                      let hasMemo = !trimmedMemo.isEmpty
 
                       return DynamicIsland {
                           DynamicIslandExpandedRegion(.leading) {
@@ -223,7 +255,7 @@ jobs:
                                           .foregroundColor(.white.opacity(0.7))
                                           .lineLimit(1)
                                   }
-                              } else if isMemoOnly {
+                              } else {
                                   HStack(spacing: 4) {
                                       Image(systemName: "note.text")
                                           .font(.caption2)
@@ -241,7 +273,7 @@ jobs:
                                   Text("2件")
                                       .font(.caption2)
                                       .foregroundColor(.white.opacity(0.55))
-                              } else if isMemoOnly {
+                              } else if hasMemo {
                                   Text("Every Launcher")
                                       .font(.caption2)
                                       .foregroundColor(.white.opacity(0.5))
@@ -254,18 +286,23 @@ jobs:
                                   ExpandedTimersLayoutView(state: context.state, isLockScreen: false)
                                       .padding(.top, 2)
                                       .padding(.bottom, 4)
-                              } else if isMemoOnly {
+                              } else if hasMemo {
                                   let rawSize = CGFloat(context.state.memoFontSize > 0 ? context.state.memoFontSize : 17.0)
-                                  let diFontSize = min(rawSize, 22.0)
+                                  let diFontSize = min(rawSize, 16.0)
                                   Text(trimmedMemo)
                                       .font(.system(size: diFontSize, weight: .medium))
                                       .foregroundColor(.white)
-                                      .lineLimit(3)
-                                      .minimumScaleFactor(0.8)
+                                      .lineLimit(2)
+                                      .minimumScaleFactor(0.85)
                                       .frame(maxWidth: .infinity, alignment: .leading)
                                       .padding(.horizontal, 4)
                                       .padding(.top, 2)
                                       .padding(.bottom, 4)
+                              } else {
+                                  Text("Every Launcher")
+                                      .font(.caption)
+                                      .foregroundColor(.white.opacity(0.75))
+                                      .padding(.vertical, 4)
                               }
                           }
                       } compactLeading: {
@@ -286,8 +323,12 @@ jobs:
                               Image(systemName: "stopwatch")
                                   .font(.caption2)
                                   .foregroundColor(.yellow)
-                          } else if isMemoOnly {
+                          } else if hasMemo {
                               Image(systemName: "note.text")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else {
+                              Image(systemName: "clock.fill")
                                   .font(.caption2)
                                   .foregroundColor(.yellow)
                           }
@@ -312,12 +353,16 @@ jobs:
                                   fontSize: 13,
                                   isCompact: true
                               )
-                          } else if isMemoOnly {
-                              Text(trimmedMemo)
-                                  .font(.system(size: 12, weight: .medium))
+                          } else if hasMemo {
+                              Text("メモ")
+                                  .font(.system(size: 12, weight: .semibold))
                                   .foregroundColor(.white)
                                   .lineLimit(1)
-                                  .frame(maxWidth: 88, alignment: .trailing)
+                                  .frame(width: 30, alignment: .trailing)
+                          } else {
+                              Text("EL")
+                                  .font(.system(size: 12, weight: .semibold))
+                                  .foregroundColor(.white.opacity(0.8))
                           }
                       } minimal: {
                           if context.state.hasTimer {
@@ -328,8 +373,12 @@ jobs:
                               Image(systemName: "stopwatch")
                                   .font(.caption2)
                                   .foregroundColor(.yellow)
-                          } else if isMemoOnly {
+                          } else if hasMemo {
                               Image(systemName: "note.text")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else {
+                              Image(systemName: "clock.fill")
                                   .font(.caption2)
                                   .foregroundColor(.yellow)
                           }
@@ -448,6 +497,16 @@ jobs:
                           )
                       }
                       .frame(maxWidth: .infinity, alignment: .center)
+                  } else {
+                      HStack(spacing: 6) {
+                          Image(systemName: "clock.fill")
+                              .font(.subheadline)
+                              .foregroundColor(.yellow)
+                          Text("Every Launcher")
+                              .font(.subheadline.weight(.medium))
+                              .foregroundColor(.white.opacity(0.9))
+                      }
+                      .frame(maxWidth: .infinity, alignment: .center)
                   }
               }
           }
@@ -491,11 +550,14 @@ jobs:
                   Group {
                       if isRunning {
                           if mode == "timer", let end = endDate {
-                              let safeEnd = max(Date.now, end)
-                              Text(timerInterval: Date.now...safeEnd, countsDown: true)
+                              if end > Date.now {
+                                  Text(timerInterval: Date.now...end, countsDown: true)
+                              } else {
+                                  Text("0:00")
+                              }
                           } else if mode == "stopwatch", let start = startDate {
                               let safeStart = min(Date.now, start)
-                              Text(timerInterval: safeStart...Date.distantFuture, countsDown: false)
+                              Text(timerInterval: safeStart...safeStart.addingTimeInterval(86400 * 7), countsDown: false)
                           } else {
                               Text(pausedText)
                           }
@@ -531,12 +593,22 @@ jobs:
               func update(state: TimerActivityAttributes.ContentState) {
                   guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
-                  if let existing = currentActivity ?? Activity<TimerActivityAttributes>.activities.first {
-                      currentActivity = existing
+                  let activeList = Activity<TimerActivityAttributes>.activities.filter {
+                      $0.activityState == .active || $0.activityState == .stale
+                  }
+
+                  if let primary = activeList.first {
+                      currentActivity = primary
+                      for extra in activeList.dropFirst() {
+                          Task {
+                              await extra.end(nil, dismissalPolicy: .immediate)
+                          }
+                      }
                       Task {
-                          await existing.update(ActivityContent(state: state, staleDate: nil))
+                          await primary.update(ActivityContent(state: state, staleDate: nil))
                       }
                   } else {
+                      currentActivity = nil
                       let attributes = TimerActivityAttributes()
                       do {
                           currentActivity = try Activity.request(
