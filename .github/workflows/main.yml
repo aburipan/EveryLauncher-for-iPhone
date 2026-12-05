@@ -111,6 +111,8 @@ jobs:
                   public var stopwatchStartDate: Date?
                   public var stopwatchPausedText: String
 
+                  public var memoText: String
+
                   public init(
                       hasTimer: Bool,
                       timerTitle: String,
@@ -121,7 +123,8 @@ jobs:
                       stopwatchTitle: String,
                       stopwatchIsRunning: Bool,
                       stopwatchStartDate: Date? = nil,
-                      stopwatchPausedText: String
+                      stopwatchPausedText: String,
+                      memoText: String = ""
                   ) {
                       self.hasTimer = hasTimer
                       self.timerTitle = timerTitle
@@ -133,6 +136,7 @@ jobs:
                       self.stopwatchIsRunning = stopwatchIsRunning
                       self.stopwatchStartDate = stopwatchStartDate
                       self.stopwatchPausedText = stopwatchPausedText
+                      self.memoText = memoText
                   }
               }
 
@@ -144,7 +148,7 @@ jobs:
           }
           ''')
 
-          # 3. WidgetExtension/EveryLauncherWidget.swift (同時動作時は上下2段表示・片方のみの時は中央表示)
+          # 3. WidgetExtension/EveryLauncherWidget.swift
           write_file("WidgetExtension/EveryLauncherWidget.swift", r'''import WidgetKit
           import SwiftUI
           import ActivityKit
@@ -159,13 +163,45 @@ jobs:
           struct EveryLauncherLiveActivity: Widget {
               var body: some WidgetConfiguration {
                   ActivityConfiguration(for: TimerActivityAttributes.self) { context in
-                      ExpandedTimersLayoutView(state: context.state, isLockScreen: true)
+                      let trimmedMemo = context.state.memoText.trimmingCharacters(in: .whitespacesAndNewlines)
+                      if !trimmedMemo.isEmpty {
+                          // メモ設定時：ロック画面・バナーはメモのみ表示（タイマー・ストップウォッチは非表示）
+                          VStack(alignment: .leading, spacing: 6) {
+                              HStack(spacing: 6) {
+                                  Image(systemName: "note.text")
+                                      .font(.caption)
+                                      .foregroundColor(.yellow)
+                                  Text("メモ")
+                                      .font(.caption.weight(.semibold))
+                                      .foregroundColor(.white.opacity(0.75))
+                                  Spacer()
+                                  Text("Every Launcher")
+                                      .font(.caption2)
+                                      .foregroundColor(.white.opacity(0.5))
+                              }
+
+                              Text(trimmedMemo)
+                                  .font(.body.weight(.medium))
+                                  .foregroundColor(.white)
+                                  .lineLimit(4)
+                                  .fixedSize(horizontal: false, vertical: true)
+                          }
                           .padding(.horizontal, 16)
                           .padding(.vertical, 14)
+                          .frame(maxWidth: .infinity, alignment: .leading)
                           .activityBackgroundTint(Color.black.opacity(0.85))
                           .activitySystemActionForegroundColor(.white)
+                      } else {
+                          // メモ未設定時：従来通りタイマー・ストップウォッチを表示
+                          ExpandedTimersLayoutView(state: context.state, isLockScreen: true)
+                              .padding(.horizontal, 16)
+                              .padding(.vertical, 14)
+                              .activityBackgroundTint(Color.black.opacity(0.85))
+                              .activitySystemActionForegroundColor(.white)
+                      }
 
                   } dynamicIsland: { context in
+                      // Dynamic Island は従来通りの表示を維持
                       DynamicIsland {
                           DynamicIslandExpandedRegion(.leading) {
                               HStack(spacing: 4) {
@@ -188,9 +224,20 @@ jobs:
                           }
 
                           DynamicIslandExpandedRegion(.bottom) {
-                              ExpandedTimersLayoutView(state: context.state, isLockScreen: false)
-                                  .padding(.top, 2)
-                                  .padding(.bottom, 4)
+                              if context.state.hasTimer || context.state.hasStopwatch {
+                                  ExpandedTimersLayoutView(state: context.state, isLockScreen: false)
+                                      .padding(.top, 2)
+                                      .padding(.bottom, 4)
+                              } else {
+                                  let trimmedMemo = context.state.memoText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                  Text(trimmedMemo)
+                                      .font(.subheadline)
+                                      .foregroundColor(.white.opacity(0.9))
+                                      .lineLimit(2)
+                                      .frame(maxWidth: .infinity, alignment: .leading)
+                                      .padding(.top, 2)
+                                      .padding(.bottom, 4)
+                              }
                           }
                       } compactLeading: {
                           if context.state.hasTimer && context.state.hasStopwatch {
@@ -206,8 +253,12 @@ jobs:
                               Image(systemName: "timer")
                                   .font(.caption2)
                                   .foregroundColor(.yellow)
-                          } else {
+                          } else if context.state.hasStopwatch {
                               Image(systemName: "stopwatch")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else {
+                              Image(systemName: "note.text")
                                   .font(.caption2)
                                   .foregroundColor(.yellow)
                           }
@@ -222,7 +273,7 @@ jobs:
                                   fontSize: 13,
                                   isCompact: true
                               )
-                          } else {
+                          } else if context.state.hasStopwatch {
                               LiveTimeTextView(
                                   mode: "stopwatch",
                                   isRunning: context.state.stopwatchIsRunning,
@@ -232,11 +283,26 @@ jobs:
                                   fontSize: 13,
                                   isCompact: true
                               )
+                          } else {
+                              Text("メモ")
+                                  .font(.caption2.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.85))
+                                  .lineLimit(1)
                           }
                       } minimal: {
-                          Image(systemName: context.state.hasTimer ? "timer" : "stopwatch")
-                              .font(.caption2)
-                              .foregroundColor(.yellow)
+                          if context.state.hasTimer {
+                              Image(systemName: "timer")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else if context.state.hasStopwatch {
+                              Image(systemName: "stopwatch")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else {
+                              Image(systemName: "note.text")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          }
                       }
                   }
               }
