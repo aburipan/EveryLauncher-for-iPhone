@@ -625,14 +625,19 @@ struct Expanded7DayForecastContent: View {
 
                                 Text("\(day.highTemp)°C")
                                     .font(.title3.weight(.medium))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
                                     .foregroundColor(.white)
 
                                 Text("\(day.lowTemp)°C")
                                     .font(.subheadline.weight(.light))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
                                     .foregroundColor(.white.opacity(0.75))
 
                                 Text("💧\(day.precipitationProbability)%")
                                     .font(.caption)
+                                    .lineLimit(1)
                                     .foregroundColor(.white.opacity(0.85))
                             }
                             .padding(.vertical, isLandscape ? 12 : 16)
@@ -850,34 +855,60 @@ struct HomePageView: View {
     private var infoColumn: some View {
         VStack(spacing: 16) {
             Button(action: onOpenForecast) {
-                HStack(spacing: 14) {
-                    if let w = weatherVM.weather {
-                        Text(w.condition.emoji(isDay: w.isDay))
-                            .font(.system(size: 36))
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("現在の天気")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.75))
+                        Spacer()
+                        Text(AppStrings.tapForForecast)
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
 
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text("\(w.currentTemp)°C")
-                                    .font(.system(size: 32, weight: .light))
-                                Text(w.condition.label)
-                                    .font(.headline)
+                    if let w = weatherVM.weather {
+                        HStack(spacing: 12) {
+                            Text(w.condition.emoji(isDay: w.isDay))
+                                .font(.system(size: 34))
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text("\(w.currentTemp)°C")
+                                        .font(.system(size: 28, weight: .light))
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+
+                                    Text(w.condition.label)
+                                        .font(.system(size: 16, weight: .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                }
+
+                                Text(AppStrings.highLow(high: w.todayHigh, low: w.todayLow))
+                                    .font(.subheadline)
+                                    .foregroundColor(.white.opacity(0.82))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                             }
-                            Text(AppStrings.highLow(high: w.todayHigh, low: w.todayLow))
-                                .font(.subheadline)
-                                .foregroundColor(.white.opacity(0.8))
+
+                            Spacer(minLength: 0)
                         }
                     } else {
-                        Text("🌤")
-                            .font(.system(size: 32))
-                        Text(weatherVM.statusMessage)
-                            .font(.subheadline)
+                        HStack(spacing: 12) {
+                            Text("🌤")
+                                .font(.system(size: 32))
+                            Text(weatherVM.statusMessage)
+                                .font(.subheadline)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                            Spacer(minLength: 0)
+                        }
                     }
-                    Spacer()
-                    Text(AppStrings.tapForForecast)
-                        .font(.caption2)
-                        .foregroundColor(.white.opacity(0.6))
                 }
                 .foregroundColor(.white)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(20)
                 .glassCard()
             }
@@ -892,6 +923,7 @@ struct HomePageView: View {
                     Text(AppStrings.tapForCalendar)
                         .font(.caption2)
                         .foregroundColor(.white.opacity(0.6))
+                        .lineLimit(1)
                 }
 
                 if let next = calendarVM.events.first {
@@ -1229,10 +1261,13 @@ struct ForecastHourlyPageView: View {
 
                                             Text("\(item.temperature)°C")
                                                 .font(.title3.weight(.medium))
+                                                .monospacedDigit()
+                                                .lineLimit(1)
                                                 .foregroundColor(.white)
 
                                             Text("💧\(item.precipitationProbability)%")
                                                 .font(.caption)
+                                                .lineLimit(1)
                                                 .foregroundColor(.white.opacity(0.85))
                                         }
                                         .padding(.vertical, 12)
@@ -1286,12 +1321,15 @@ struct ForecastHourlyPageView: View {
                                             Text("💧\(item.precipitationProbability)%")
                                                 .font(.system(size: 13, weight: .medium))
                                                 .foregroundColor(.white.opacity(0.82))
+                                                .lineLimit(1)
 
                                             Text("\(item.temperature)°C")
                                                 .font(.system(size: 20, weight: .semibold))
                                                 .monospacedDigit()
+                                                .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
                                                 .foregroundColor(.white)
-                                                .frame(width: 54, alignment: .trailing)
+                                                .frame(minWidth: 54, alignment: .trailing)
                                         }
                                         .padding(.horizontal, 20)
                                         .frame(height: rowHeight)
