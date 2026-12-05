@@ -1038,12 +1038,13 @@ struct HomePageView: View {
     }
 }
 
-// MARK: - Page 2: Calendar Page (7日間の予定 + 一番下にライブアクティビティメモ)
+// MARK: - Page 2: Calendar Page (7日間の予定 + 一番下にライブアクティビティメモ展開ボタン)
 struct CalendarPageView: View {
     @ObservedObject var calendarVM: CalendarViewModel
     @ObservedObject var timerModel: TimerControllerModel
 
     @State private var memoDraft: String = ""
+    @State private var isMemoExpanded: Bool = false
     @FocusState private var isMemoFocused: Bool
 
     var body: some View {
@@ -1082,9 +1083,16 @@ struct CalendarPageView: View {
                     }
                 }
 
-                // ライブアクティビティ メモカード
-                liveActivityMemoCard
-                    .padding(.top, 6)
+                // ライブアクティビティ メモ（小さいボタンから展開）
+                if isMemoExpanded {
+                    liveActivityMemoCard
+                        .padding(.top, 6)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
+                } else {
+                    liveActivityMemoCompactButton
+                        .padding(.top, 4)
+                        .transition(.opacity)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 28)
@@ -1096,12 +1104,58 @@ struct CalendarPageView: View {
         }
     }
 
+    private var liveActivityMemoCompactButton: some View {
+        let hasActiveMemo = !timerModel.liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        return Button {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                isMemoExpanded = true
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "note.text")
+                    .font(.caption)
+                    .foregroundColor(.yellow)
+
+                Text(hasActiveMemo ? "メモ設定・表示中" : "メモ設定")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white)
+
+                if hasActiveMemo {
+                    Circle()
+                        .fill(Color.yellow)
+                        .frame(width: 6, height: 6)
+                }
+
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundColor(.white.opacity(0.75))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .opacity(0.45)
+            )
+            .background(
+                Capsule()
+                    .fill(Color.white.opacity(0.16))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.24), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
     private var liveActivityMemoCard: some View {
         let hasActiveMemo = !timerModel.liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let totalSteps = TimerControllerModel.memoFontSizes.count
 
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 HStack(spacing: 6) {
                     Image(systemName: "note.text")
                         .font(.subheadline)
@@ -1110,7 +1164,9 @@ struct CalendarPageView: View {
                         .font(.headline)
                         .foregroundColor(.white)
                 }
+
                 Spacer()
+
                 if hasActiveMemo {
                     Text("表示中")
                         .font(.caption2.weight(.semibold))
@@ -1119,6 +1175,26 @@ struct CalendarPageView: View {
                         .padding(.vertical, 3)
                         .background(Capsule().fill(Color.white.opacity(0.9)))
                 }
+
+                Button {
+                    isMemoFocused = false
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                        isMemoExpanded = false
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(AppStrings.close)
+                        Image(systemName: "chevron.up")
+                            .font(.caption2.weight(.bold))
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.white.opacity(0.18)))
+                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
             }
 
             if hasActiveMemo {
