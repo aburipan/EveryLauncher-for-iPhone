@@ -58,27 +58,36 @@ struct HorizontallyScrollableText: View {
 
 // MARK: - Pill Button Style
 struct LauncherPillStyle: ButtonStyle {
-    enum Mode { case standard, primary, compact }
+    enum Mode { case standard, primary, compact, destructive }
     var mode: Mode = .standard
 
     func makeBody(configuration: Configuration) -> some View {
         let isPrimary = mode == .primary
-        let hPad: CGFloat = mode == .primary ? 24 : (mode == .compact ? 14 : 20)
-        let vPad: CGFloat = mode == .primary ? 10 : (mode == .compact ? 6 : 10)
-        let fontSize: CGFloat = mode == .primary ? 15 : (mode == .compact ? 12 : 14)
+        let isDestructive = mode == .destructive
+        let hPad: CGFloat = mode == .primary ? 24 : (mode == .compact || isDestructive ? 14 : 20)
+        let vPad: CGFloat = mode == .primary ? 10 : (mode == .compact || isDestructive ? 7 : 10)
+        let fontSize: CGFloat = mode == .primary ? 15 : (mode == .compact || isDestructive ? 13 : 14)
+
+        let fgColor: Color = isPrimary
+            ? Color(red: 24/255, green: 48/255, blue: 16/255)
+            : .white
+
+        let bgColor: Color = isPrimary
+            ? Color.white.opacity(0.95)
+            : (isDestructive ? Color.red.opacity(0.42) : Color.white.opacity(0.18))
 
         configuration.label
             .font(.system(size: fontSize, weight: .semibold))
-            .foregroundColor(isPrimary ? Color(red: 24/255, green: 48/255, blue: 16/255) : .white)
+            .foregroundColor(fgColor)
             .padding(.horizontal, hPad)
             .padding(.vertical, vPad)
             .background(
                 Capsule()
-                    .fill(isPrimary ? Color.white.opacity(0.95) : Color.white.opacity(0.18))
+                    .fill(bgColor)
             )
             .overlay(
                 Capsule()
-                    .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                    .stroke(isDestructive ? Color.red.opacity(0.55) : Color.white.opacity(0.22), lineWidth: 1)
             )
             .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
     }
@@ -171,7 +180,7 @@ final class CalendarViewModel: ObservableObject {
     }
 }
 
-// MARK: - Timer & Stopwatch Controller
+// MARK: - Timer, Stopwatch & Live Activity Memo Controller
 @MainActor
 final class TimerControllerModel: ObservableObject {
     enum TimerState { case idle, running, paused, done }
@@ -188,9 +197,29 @@ final class TimerControllerModel: ObservableObject {
     @Published var pickerMinutes: Int = 5
     @Published var pickerSeconds: Int = 0
 
+    @Published var liveActivityMemo: String = ""
+
     private var timerEndDate: Date?
     private var stopwatchStartDate: Date?
     private var stopwatchAccumulated: TimeInterval = 0
+    private let memoStorageKey = "el_live_activity_memo"
+
+    init() {
+        self.liveActivityMemo = UserDefaults.standard.string(forKey: memoStorageKey) ?? ""
+    }
+
+    func setLiveActivityMemo(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        liveActivityMemo = trimmed
+        UserDefaults.standard.set(trimmed, forKey: memoStorageKey)
+        syncLiveActivity()
+    }
+
+    func clearLiveActivityMemo() {
+        liveActivityMemo = ""
+        UserDefaults.standard.removeObject(forKey: memoStorageKey)
+        syncLiveActivity()
+    }
 
     func recalculate() {
         let now = Date()
@@ -326,8 +355,10 @@ final class TimerControllerModel: ObservableObject {
     func syncLiveActivity() {
         let hasTimer = (timerState != .idle)
         let hasStopwatch = (stopwatchRunning || stopwatchTenths > 0)
+        let trimmedMemo = liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasMemo = !trimmedMemo.isEmpty
 
-        if !hasTimer && !hasStopwatch {
+        if !hasTimer && !hasStopwatch && !hasMemo {
             LiveActivityManager.shared.end()
             return
         }
@@ -352,7 +383,8 @@ final class TimerControllerModel: ObservableObject {
             stopwatchTitle: AppStrings.stopwatch,
             stopwatchIsRunning: stopwatchRunning,
             stopwatchStartDate: effectiveStopwatchStart,
-            stopwatchPausedText: formatStopwatch()
+            stopwatchPausedText: formatStopwatch(),
+            memoText: trimmedMemo
         )
         LiveActivityManager.shared.update(state: state)
     }
@@ -438,7 +470,7 @@ struct ContentView: View {
                     )
                     .tag(1)
 
-                    CalendarPageView(calendarVM: calendarVM)
+                    CalendarPageView(calendarVM: calendarVM, timerModel: timerModel)
                         .tag(2)
 
                     ToolsPageView(
@@ -506,6 +538,7 @@ struct ContentView: View {
             weatherVM.start()
             calendarVM.load()
             BackgroundAudioAlarmManager.shared.requestNotificationPermission()
+            timerModel.syncLiveActivity()
         }
     }
 }
@@ -952,9 +985,13 @@ struct HomePageView: View {
     }
 }
 
-// MARK: - Page 2: Calendar Page
+// MARK: - Page 2: Calendar Page (7日間の予定 + 一番下にライブアクティビティメモ)
 struct CalendarPageView: View {
     @ObservedObject var calendarVM: CalendarViewModel
+    @ObservedObject var timerModel: TimerControllerModel
+
+    @State private var memoDraft: String = ""
+    @FocusState private var isMemoFocused: Bool
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -991,10 +1028,104 @@ struct CalendarPageView: View {
                         .glassCard(cornerRadius: 20)
                     }
                 }
+
+                // ライブアクティビティ メモカード
+                liveActivityMemoCard
+                    .padding(.top, 6)
             }
             .padding(.horizontal, 24)
-            .padding(.bottom, 24)
+            .padding(.bottom, 28)
         }
+        .onAppear {
+            if memoDraft.isEmpty && !timerModel.liveActivityMemo.isEmpty {
+                memoDraft = timerModel.liveActivityMemo
+            }
+        }
+    }
+
+    private var liveActivityMemoCard: some View {
+        let hasActiveMemo = !timerModel.liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: "note.text")
+                        .font(.subheadline)
+                        .foregroundColor(.yellow)
+                    Text("ライブアクティビティ メモ")
+                        .font(.headline)
+                        .foregroundColor(.white)
+                }
+                Spacer()
+                if hasActiveMemo {
+                    Text("表示中")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(Color(red: 24/255, green: 48/255, blue: 16/255))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white.opacity(0.9)))
+                }
+            }
+
+            if hasActiveMemo {
+                Text(timerModel.liveActivityMemo)
+                    .font(.subheadline)
+                    .foregroundColor(.white)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.white.opacity(0.12))
+                    )
+            }
+
+            TextField(
+                "",
+                text: $memoDraft,
+                prompt: Text("ロック画面に表示するメモを入力…").foregroundColor(.white.opacity(0.5)),
+                axis: .vertical
+            )
+            .lineLimit(1...3)
+            .font(.subheadline)
+            .foregroundColor(.white)
+            .focused($isMemoFocused)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.black.opacity(0.22))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Color.white.opacity(0.2), lineWidth: 1)
+            )
+
+            HStack(spacing: 10) {
+                Button(hasActiveMemo ? "更新" : "表示") {
+                    isMemoFocused = false
+                    timerModel.setLiveActivityMemo(memoDraft)
+                }
+                .buttonStyle(LauncherPillStyle(mode: .primary))
+                .disabled(memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .opacity(memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1.0)
+
+                if hasActiveMemo {
+                    Button("削除") {
+                        isMemoFocused = false
+                        memoDraft = ""
+                        timerModel.clearLiveActivityMemo()
+                    }
+                    .buttonStyle(LauncherPillStyle(mode: .destructive))
+                }
+
+                Spacer()
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .glassCard(
+            cornerRadius: 20,
+            highlight: hasActiveMemo ? Color.white.opacity(0.18) : .clear
+        )
     }
 }
 
