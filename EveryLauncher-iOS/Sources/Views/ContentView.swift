@@ -185,6 +185,9 @@ final class CalendarViewModel: ObservableObject {
 final class TimerControllerModel: ObservableObject {
     enum TimerState { case idle, running, paused, done }
 
+    static let memoFontSizes: [CGFloat] = [13, 15, 17, 21, 26, 32]
+    static let memoFontSizeLabels: [String] = ["極小", "小", "標準", "大", "特大", "最大"]
+
     @Published var timerState: TimerState = .idle
     @Published var timerDurationSeconds: Int = 300
     @Published var timerRemainingSeconds: Int = 300
@@ -198,14 +201,60 @@ final class TimerControllerModel: ObservableObject {
     @Published var pickerSeconds: Int = 0
 
     @Published var liveActivityMemo: String = ""
+    @Published var memoFontSizeIndex: Int = 2
 
     private var timerEndDate: Date?
     private var stopwatchStartDate: Date?
     private var stopwatchAccumulated: TimeInterval = 0
     private let memoStorageKey = "el_live_activity_memo"
+    private let memoFontIndexKey = "el_live_activity_memo_font_index"
 
     init() {
         self.liveActivityMemo = UserDefaults.standard.string(forKey: memoStorageKey) ?? ""
+        if UserDefaults.standard.object(forKey: memoFontIndexKey) != nil {
+            let saved = UserDefaults.standard.integer(forKey: memoFontIndexKey)
+            self.memoFontSizeIndex = min(max(0, saved), Self.memoFontSizes.count - 1)
+        } else {
+            self.memoFontSizeIndex = 2
+        }
+    }
+
+    var currentMemoFontSize: CGFloat {
+        let idx = min(max(0, memoFontSizeIndex), Self.memoFontSizes.count - 1)
+        return Self.memoFontSizes[idx]
+    }
+
+    var currentMemoFontSizeLabel: String {
+        let idx = min(max(0, memoFontSizeIndex), Self.memoFontSizeLabels.count - 1)
+        let pt = Int(Self.memoFontSizes[idx])
+        return "\(Self.memoFontSizeLabels[idx]) (\(pt)pt)"
+    }
+
+    var canDecreaseMemoFontSize: Bool {
+        memoFontSizeIndex > 0
+    }
+
+    var canIncreaseMemoFontSize: Bool {
+        memoFontSizeIndex < Self.memoFontSizes.count - 1
+    }
+
+    func decreaseMemoFontSize() {
+        guard canDecreaseMemoFontSize else { return }
+        setMemoFontSizeIndex(memoFontSizeIndex - 1)
+    }
+
+    func increaseMemoFontSize() {
+        guard canIncreaseMemoFontSize else { return }
+        setMemoFontSizeIndex(memoFontSizeIndex + 1)
+    }
+
+    func setMemoFontSizeIndex(_ index: Int) {
+        let clamped = min(max(0, index), Self.memoFontSizes.count - 1)
+        memoFontSizeIndex = clamped
+        UserDefaults.standard.set(clamped, forKey: memoFontIndexKey)
+        if !liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            syncLiveActivity()
+        }
     }
 
     func setLiveActivityMemo(_ text: String) {
@@ -384,7 +433,8 @@ final class TimerControllerModel: ObservableObject {
             stopwatchIsRunning: stopwatchRunning,
             stopwatchStartDate: effectiveStopwatchStart,
             stopwatchPausedText: formatStopwatch(),
-            memoText: trimmedMemo
+            memoText: trimmedMemo,
+            memoFontSize: Double(currentMemoFontSize)
         )
         LiveActivityManager.shared.update(state: state)
     }
@@ -1045,6 +1095,7 @@ struct CalendarPageView: View {
 
     private var liveActivityMemoCard: some View {
         let hasActiveMemo = !timerModel.liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let totalSteps = TimerControllerModel.memoFontSizes.count
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -1069,7 +1120,7 @@ struct CalendarPageView: View {
 
             if hasActiveMemo {
                 Text(timerModel.liveActivityMemo)
-                    .font(.subheadline)
+                    .font(.system(size: timerModel.currentMemoFontSize, weight: .medium))
                     .foregroundColor(.white)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1085,8 +1136,8 @@ struct CalendarPageView: View {
                 prompt: Text("ロック画面に表示するメモを入力…").foregroundColor(.white.opacity(0.5)),
                 axis: .vertical
             )
-            .lineLimit(1...3)
-            .font(.subheadline)
+            .lineLimit(1...4)
+            .font(.system(size: timerModel.currentMemoFontSize))
             .foregroundColor(.white)
             .focused($isMemoFocused)
             .padding(12)
@@ -1097,6 +1148,79 @@ struct CalendarPageView: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .stroke(Color.white.opacity(0.2), lineWidth: 1)
+            )
+
+            // 段階的フォントサイズ調整コントロール
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    HStack(spacing: 5) {
+                        Image(systemName: "textformat.size")
+                            .font(.caption)
+                            .foregroundColor(.white.opacity(0.8))
+                        Text("文字サイズ")
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+
+                    Spacer()
+
+                    Text(timerModel.currentMemoFontSizeLabel)
+                        .font(.caption.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundColor(.white.opacity(0.9))
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        timerModel.decreaseMemoFontSize()
+                    } label: {
+                        Text("A−")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 40, height: 30)
+                            .background(Capsule().fill(Color.white.opacity(0.18)))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!timerModel.canDecreaseMemoFontSize)
+                    .opacity(timerModel.canDecreaseMemoFontSize ? 1.0 : 0.38)
+
+                    HStack(spacing: 6) {
+                        ForEach(0..<totalSteps, id: \.self) { idx in
+                            Button {
+                                timerModel.setMemoFontSizeIndex(idx)
+                            } label: {
+                                Capsule()
+                                    .fill(idx <= timerModel.memoFontSizeIndex ? Color.white : Color.white.opacity(0.25))
+                                    .frame(height: idx == timerModel.memoFontSizeIndex ? 8 : 5)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+
+                    Button {
+                        timerModel.increaseMemoFontSize()
+                    } label: {
+                        Text("A+")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(.white)
+                            .frame(width: 40, height: 30)
+                            .background(Capsule().fill(Color.white.opacity(0.18)))
+                            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!timerModel.canIncreaseMemoFontSize)
+                    .opacity(timerModel.canIncreaseMemoFontSize ? 1.0 : 0.38)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.black.opacity(0.16))
             )
 
             HStack(spacing: 10) {
