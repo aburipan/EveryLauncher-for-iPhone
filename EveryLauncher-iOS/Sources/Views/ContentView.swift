@@ -604,15 +604,14 @@ struct OverlayContainerView: View {
     var body: some View {
         GeometryReader { geo in
             let isLandscape = geo.size.width > geo.size.height
-            let hPad = max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, 28)
-            let vPad: CGFloat = isLandscape ? 16 : 32
+            let sideInset = max(geo.safeAreaInsets.leading, geo.safeAreaInsets.trailing, 24)
+            let topBottomInset = max(geo.safeAreaInsets.top, geo.safeAreaInsets.bottom, 24)
 
             ZStack(alignment: .center) {
                 Color.black.opacity(0.45)
                     .ignoresSafeArea()
 
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
+                Group {
                     switch overlay {
                     case .clock:
                         ExpandedClockContent(now: now, isLandscape: isLandscape)
@@ -623,10 +622,9 @@ struct OverlayContainerView: View {
                     case .expandedTimer:
                         ExpandedTimerContent(timerModel: timerModel, isLandscape: isLandscape)
                     }
-                    Spacer(minLength: 0)
                 }
-                .padding(.horizontal, hPad)
-                .padding(.vertical, vPad)
+                .padding(.horizontal, sideInset)
+                .padding(.vertical, topBottomInset)
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
             }
             .overlay(alignment: .topTrailing) {
@@ -649,7 +647,7 @@ struct ExpandedClockContent: View {
     private var timeStr: String {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "ja_JP")
-        fmt.dateFormat = "H:mm"
+        fmt.dateFormat = "H:mm:ss"
         return fmt.string(from: now)
     }
 
@@ -661,19 +659,23 @@ struct ExpandedClockContent: View {
     }
 
     var body: some View {
-        VStack(spacing: isLandscape ? 8 : 12) {
+        VStack(alignment: .center, spacing: isLandscape ? 8 : 14) {
             Text(timeStr)
-                .font(.system(size: isLandscape ? 86 : 96, weight: .ultraLight))
+                .font(.system(size: isLandscape ? 86 : 80, weight: .ultraLight))
                 .minimumScaleFactor(0.5)
                 .lineLimit(1)
                 .monospacedDigit()
+                .multilineTextAlignment(.center)
                 .foregroundColor(.white)
+                .frame(maxWidth: .infinity, alignment: .center)
 
             Text(dateStr)
                 .font(.title3.weight(.light))
+                .multilineTextAlignment(.center)
                 .foregroundColor(.white.opacity(0.9))
+                .frame(maxWidth: .infinity, alignment: .center)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 }
 
@@ -705,6 +707,7 @@ struct Expanded7DayForecastContent: View {
                                     .font(.caption)
                                     .foregroundColor(.white.opacity(0.85))
                                     .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
 
                                 Text("\(day.highTemp)°C")
                                     .font(.title3.weight(.medium))
@@ -725,7 +728,7 @@ struct Expanded7DayForecastContent: View {
                             }
                             .padding(.vertical, isLandscape ? 12 : 16)
                             .padding(.horizontal, 12)
-                            .frame(width: 112)
+                            .frame(width: 116)
                             .glassCard(
                                 cornerRadius: 20,
                                 highlight: index == 0 ? Color.white.opacity(0.26) : .clear
@@ -1513,6 +1516,8 @@ struct ForecastHourlyPageView: View {
                                                 .font(.caption)
                                                 .foregroundColor(.white.opacity(0.85))
                                                 .lineLimit(1)
+                                                .minimumScaleFactor(0.72)
+                                                .allowsTightening(true)
 
                                             Text("\(item.temperature)°C")
                                                 .font(.title3.weight(.medium))
@@ -1526,8 +1531,8 @@ struct ForecastHourlyPageView: View {
                                                 .foregroundColor(.white.opacity(0.85))
                                         }
                                         .padding(.vertical, 12)
-                                        .padding(.horizontal, 12)
-                                        .frame(width: 112)
+                                        .padding(.horizontal, 10)
+                                        .frame(width: 120)
                                         .glassCard(
                                             cornerRadius: 20,
                                             highlight: index == 0 ? Color.white.opacity(0.26) : .clear
@@ -1556,37 +1561,45 @@ struct ForecastHourlyPageView: View {
                             ScrollView(.vertical, showsIndicators: false) {
                                 VStack(spacing: rowSpacing) {
                                     ForEach(Array(w.hourly.enumerated()), id: \.element.id) { index, item in
-                                        HStack(spacing: 16) {
+                                        HStack(spacing: 8) {
                                             Text(item.timeLabel)
-                                                .font(.system(size: 16, weight: .semibold))
+                                                .font(.system(size: 15, weight: .semibold))
                                                 .monospacedDigit()
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.85)
                                                 .foregroundColor(.white)
-                                                .frame(width: 56, alignment: .leading)
+                                                .frame(width: 46, alignment: .leading)
 
                                             Text(item.condition.emoji(isDay: item.isDay))
-                                                .font(.system(size: 28))
+                                                .font(.system(size: 25))
+                                                .fixedSize(horizontal: true, vertical: false)
 
                                             Text(item.condition.label)
-                                                .font(.system(size: 15, weight: .regular))
-                                                .foregroundColor(.white.opacity(0.88))
+                                                .font(.system(size: 14, weight: .regular))
+                                                .foregroundColor(.white.opacity(0.9))
                                                 .lineLimit(1)
+                                                .minimumScaleFactor(0.72)
+                                                .allowsTightening(true)
+                                                .layoutPriority(1)
 
-                                            Spacer()
+                                            Spacer(minLength: 4)
 
                                             Text("💧\(item.precipitationProbability)%")
                                                 .font(.system(size: 13, weight: .medium))
+                                                .monospacedDigit()
                                                 .foregroundColor(.white.opacity(0.82))
                                                 .lineLimit(1)
+                                                .fixedSize(horizontal: true, vertical: false)
 
                                             Text("\(item.temperature)°C")
-                                                .font(.system(size: 20, weight: .semibold))
+                                                .font(.system(size: 18, weight: .semibold))
                                                 .monospacedDigit()
                                                 .lineLimit(1)
                                                 .fixedSize(horizontal: true, vertical: false)
                                                 .foregroundColor(.white)
-                                                .frame(minWidth: 54, alignment: .trailing)
+                                                .frame(minWidth: 46, alignment: .trailing)
                                         }
-                                        .padding(.horizontal, 20)
+                                        .padding(.horizontal, 14)
                                         .frame(height: rowHeight)
                                         .glassCard(
                                             cornerRadius: 18,
@@ -1604,10 +1617,10 @@ struct ForecastHourlyPageView: View {
                                 .glassCard()
                         }
                     }
-                    .frame(width: geo.size.width - 48, height: geo.size.height, alignment: .topLeading)
+                    .frame(width: geo.size.width - 40, height: geo.size.height, alignment: .topLeading)
                 }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, isLandscape ? 24 : 20)
             .frame(width: geo.size.width, height: geo.size.height)
         }
     }
