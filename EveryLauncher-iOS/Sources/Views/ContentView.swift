@@ -185,8 +185,8 @@ final class CalendarViewModel: ObservableObject {
 final class TimerControllerModel: ObservableObject {
     enum TimerState { case idle, running, paused, done }
 
-    static let memoFontSizes: [CGFloat] = [13, 15, 17, 21, 26, 32]
-    static let memoFontSizeLabels: [String] = ["極小", "小", "標準", "大", "特大", "最大"]
+    static let memoFontSizes: [CGFloat] = [15, 17, 21, 26, 32, 38]
+    static let memoFontSizeLabels: [String] = ["最小", "小", "標準", "大", "特大", "最大"]
 
     @Published var timerState: TimerState = .idle
     @Published var timerDurationSeconds: Int = 300
@@ -469,6 +469,7 @@ enum ActiveOverlay: Equatable {
     case forecast7Days
     case expandedStopwatch
     case expandedTimer
+    case memoEditor
 }
 
 // MARK: - Main Content View
@@ -520,8 +521,16 @@ struct ContentView: View {
                     )
                     .tag(1)
 
-                    CalendarPageView(calendarVM: calendarVM, timerModel: timerModel)
-                        .tag(2)
+                    CalendarPageView(
+                        calendarVM: calendarVM,
+                        timerModel: timerModel,
+                        onOpenMemoEditor: {
+                            withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                                activeOverlay = .memoEditor
+                            }
+                        }
+                    )
+                    .tag(2)
 
                     ToolsPageView(
                         timerModel: timerModel,
@@ -557,12 +566,20 @@ struct ContentView: View {
                     weatherVM: weatherVM,
                     timerModel: timerModel,
                     onClose: {
-                        withAnimation(.easeIn(duration: 0.2)) {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                             activeOverlay = nil
                         }
                     }
                 )
-                .transition(.opacity)
+                .transition(
+                    overlay == .memoEditor
+                    ? .asymmetric(
+                        insertion: .opacity.combined(with: .scale(scale: 0.88, anchor: .center)),
+                        removal: .opacity.combined(with: .scale(scale: 0.92, anchor: .center))
+                    )
+                    : .opacity
+                )
                 .zIndex(10)
             }
         }
@@ -608,8 +625,13 @@ struct OverlayContainerView: View {
             let topBottomInset = max(geo.safeAreaInsets.top, geo.safeAreaInsets.bottom, 24)
 
             ZStack(alignment: .center) {
-                Color.black.opacity(0.45)
+                Color.black.opacity(overlay == .memoEditor ? 0.52 : 0.45)
                     .ignoresSafeArea()
+                    .onTapGesture {
+                        if overlay == .memoEditor {
+                            onClose()
+                        }
+                    }
 
                 Group {
                     switch overlay {
@@ -621,6 +643,12 @@ struct OverlayContainerView: View {
                         ExpandedStopwatchContent(timerModel: timerModel, isLandscape: isLandscape)
                     case .expandedTimer:
                         ExpandedTimerContent(timerModel: timerModel, isLandscape: isLandscape)
+                    case .memoEditor:
+                        ExpandedMemoEditorContent(
+                            timerModel: timerModel,
+                            isLandscape: isLandscape,
+                            onClose: onClose
+                        )
                     }
                 }
                 .padding(.horizontal, sideInset)
@@ -845,6 +873,204 @@ struct ExpandedTimerContent: View {
     }
 }
 
+struct ExpandedMemoEditorContent: View {
+    @ObservedObject var timerModel: TimerControllerModel
+    let isLandscape: Bool
+    let onClose: () -> Void
+
+    @State private var memoDraft: String = ""
+    @State private var animateIn: Bool = false
+    @FocusState private var isMemoFocused: Bool
+
+    var body: some View {
+        let hasActiveMemo = !timerModel.liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let totalSteps = TimerControllerModel.memoFontSizes.count
+
+        GeometryReader { geo in
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    Spacer(minLength: isLandscape ? 28 : 44)
+
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 8) {
+                            HStack(spacing: 7) {
+                                Image(systemName: "note.text")
+                                    .font(.headline)
+                                    .foregroundColor(.yellow)
+                                Text("ライブアクティビティ メモ")
+                                    .font(.title3.weight(.semibold))
+                                    .foregroundColor(.white)
+                            }
+
+                            Spacer()
+
+                            if hasActiveMemo {
+                                Text("表示中")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(Color(red: 24/255, green: 48/255, blue: 16/255))
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(Capsule().fill(Color.white.opacity(0.92)))
+                            }
+                        }
+
+                        TextField(
+                            "",
+                            text: $memoDraft,
+                            prompt: Text("メモを入力…").foregroundColor(.white.opacity(0.5)),
+                            axis: .vertical
+                        )
+                        .lineLimit(2...5)
+                        .font(.system(size: timerModel.currentMemoFontSize))
+                        .foregroundColor(.white)
+                        .focused($isMemoFocused)
+                        .padding(14)
+                        .background(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .fill(Color.black.opacity(0.26))
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.white.opacity(0.24), lineWidth: 1)
+                        )
+                        .animation(.easeOut(duration: 0.18), value: timerModel.memoFontSizeIndex)
+
+                        // 段階的フォントサイズ調整コントロール
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "textformat.size")
+                                        .font(.caption)
+                                        .foregroundColor(.white.opacity(0.8))
+                                    Text("文字サイズ")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundColor(.white.opacity(0.85))
+                                }
+
+                                Spacer()
+
+                                Text(timerModel.currentMemoFontSizeLabel)
+                                    .font(.caption.weight(.semibold))
+                                    .monospacedDigit()
+                                    .foregroundColor(.white.opacity(0.95))
+                                    .contentTransition(.numericText())
+                                    .animation(.easeOut(duration: 0.18), value: timerModel.memoFontSizeIndex)
+                            }
+
+                            HStack(spacing: 10) {
+                                Button {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                        timerModel.decreaseMemoFontSize()
+                                    }
+                                } label: {
+                                    Text("A−")
+                                        .font(.system(size: 13, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .frame(width: 42, height: 32)
+                                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                                        .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!timerModel.canDecreaseMemoFontSize)
+                                .opacity(timerModel.canDecreaseMemoFontSize ? 1.0 : 0.38)
+
+                                HStack(spacing: 6) {
+                                    ForEach(0..<totalSteps, id: \.self) { idx in
+                                        Button {
+                                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                                timerModel.setMemoFontSizeIndex(idx)
+                                            }
+                                        } label: {
+                                            Capsule()
+                                                .fill(idx <= timerModel.memoFontSizeIndex ? Color.white : Color.white.opacity(0.25))
+                                                .frame(height: idx == timerModel.memoFontSizeIndex ? 8 : 5)
+                                                .frame(maxWidth: .infinity)
+                                                .padding(.vertical, 10)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                Button {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                        timerModel.increaseMemoFontSize()
+                                    }
+                                } label: {
+                                    Text("A+")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundColor(.white)
+                                        .frame(width: 42, height: 32)
+                                        .background(Capsule().fill(Color.white.opacity(0.18)))
+                                        .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(!timerModel.canIncreaseMemoFontSize)
+                                .opacity(timerModel.canIncreaseMemoFontSize ? 1.0 : 0.38)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color.black.opacity(0.18))
+                        )
+
+                        HStack(spacing: 12) {
+                            Button(hasActiveMemo ? "更新" : "表示") {
+                                isMemoFocused = false
+                                timerModel.setLiveActivityMemo(memoDraft)
+                                withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
+                                    animateIn = false
+                                }
+                                onClose()
+                            }
+                            .buttonStyle(LauncherPillStyle(mode: .primary))
+                            .disabled(memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .opacity(memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1.0)
+
+                            if hasActiveMemo {
+                                Button("削除") {
+                                    isMemoFocused = false
+                                    memoDraft = ""
+                                    timerModel.clearLiveActivityMemo()
+                                    withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
+                                        animateIn = false
+                                    }
+                                    onClose()
+                                }
+                                .buttonStyle(LauncherPillStyle(mode: .destructive))
+                            }
+
+                            Spacer()
+                        }
+                        .padding(.top, 2)
+                    }
+                    .padding(22)
+                    .frame(maxWidth: 520)
+                    .glassCard(
+                        cornerRadius: 26,
+                        highlight: hasActiveMemo ? Color.white.opacity(0.20) : .clear
+                    )
+                    .shadow(color: .black.opacity(0.35), radius: 24, x: 0, y: 12)
+                    .scaleEffect(animateIn ? 1.0 : 0.90)
+                    .offset(y: animateIn ? 0 : 20)
+                    .opacity(animateIn ? 1.0 : 0.0)
+
+                    Spacer(minLength: 20)
+                }
+                .frame(maxWidth: .infinity, minHeight: geo.size.height)
+            }
+        }
+        .onAppear {
+            memoDraft = timerModel.liveActivityMemo
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.80)) {
+                animateIn = true
+            }
+        }
+    }
+}
+
 // MARK: - Page 1: Home Page
 struct HomePageView: View {
     let now: Date
@@ -1038,14 +1264,11 @@ struct HomePageView: View {
     }
 }
 
-// MARK: - Page 2: Calendar Page (7日間の予定 + 一番下にライブアクティビティメモ展開ボタン)
+// MARK: - Page 2: Calendar Page (7日間の予定 + 一番下にライブアクティビティメモ全画面ポップアップボタン)
 struct CalendarPageView: View {
     @ObservedObject var calendarVM: CalendarViewModel
     @ObservedObject var timerModel: TimerControllerModel
-
-    @State private var memoDraft: String = ""
-    @State private var isMemoExpanded: Bool = false
-    @FocusState private var isMemoFocused: Bool
+    let onOpenMemoEditor: () -> Void
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -1083,24 +1306,12 @@ struct CalendarPageView: View {
                     }
                 }
 
-                // ライブアクティビティ メモ（小さいボタンから展開）
-                if isMemoExpanded {
-                    liveActivityMemoCard
-                        .padding(.top, 6)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .topLeading)))
-                } else {
-                    liveActivityMemoCompactButton
-                        .padding(.top, 4)
-                        .transition(.opacity)
-                }
+                // ライブアクティビティ メモ（全画面ポップアップを開くボタン）
+                liveActivityMemoCompactButton
+                    .padding(.top, 4)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 28)
-        }
-        .onAppear {
-            if memoDraft.isEmpty && !timerModel.liveActivityMemo.isEmpty {
-                memoDraft = timerModel.liveActivityMemo
-            }
         }
     }
 
@@ -1108,9 +1319,7 @@ struct CalendarPageView: View {
         let hasActiveMemo = !timerModel.liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         return Button {
-            withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                isMemoExpanded = true
-            }
+            onOpenMemoEditor()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "note.text")
@@ -1127,7 +1336,7 @@ struct CalendarPageView: View {
                         .frame(width: 6, height: 6)
                 }
 
-                Image(systemName: "chevron.down")
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
                     .font(.caption2.weight(.semibold))
                     .foregroundColor(.white.opacity(0.75))
             }
@@ -1147,176 +1356,16 @@ struct CalendarPageView: View {
                     .stroke(Color.white.opacity(0.24), lineWidth: 1)
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MemoCompactPillButtonStyle())
     }
+}
 
-    private var liveActivityMemoCard: some View {
-        let hasActiveMemo = !timerModel.liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let totalSteps = TimerControllerModel.memoFontSizes.count
-
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "note.text")
-                        .font(.subheadline)
-                        .foregroundColor(.yellow)
-                    Text("ライブアクティビティ メモ")
-                        .font(.headline)
-                        .foregroundColor(.white)
-                }
-
-                Spacer()
-
-                if hasActiveMemo {
-                    Text("表示中")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(Color(red: 24/255, green: 48/255, blue: 16/255))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.white.opacity(0.9)))
-                }
-
-                Button {
-                    isMemoFocused = false
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
-                        isMemoExpanded = false
-                    }
-                } label: {
-                    HStack(spacing: 3) {
-                        Text(AppStrings.close)
-                        Image(systemName: "chevron.up")
-                            .font(.caption2.weight(.bold))
-                    }
-                    .font(.caption.weight(.semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Capsule().fill(Color.white.opacity(0.18)))
-                    .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-
-            TextField(
-                "",
-                text: $memoDraft,
-                prompt: Text("メモを入力…").foregroundColor(.white.opacity(0.5)),
-                axis: .vertical
-            )
-            .lineLimit(1...4)
-            .font(.system(size: timerModel.currentMemoFontSize))
-            .foregroundColor(.white)
-            .focused($isMemoFocused)
-            .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.black.opacity(0.22))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(Color.white.opacity(0.2), lineWidth: 1)
-            )
-
-            // 段階的フォントサイズ調整コントロール
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    HStack(spacing: 5) {
-                        Image(systemName: "textformat.size")
-                            .font(.caption)
-                            .foregroundColor(.white.opacity(0.8))
-                        Text("文字サイズ")
-                            .font(.caption.weight(.medium))
-                            .foregroundColor(.white.opacity(0.85))
-                    }
-
-                    Spacer()
-
-                    Text(timerModel.currentMemoFontSizeLabel)
-                        .font(.caption.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundColor(.white.opacity(0.9))
-                }
-
-                HStack(spacing: 10) {
-                    Button {
-                        timerModel.decreaseMemoFontSize()
-                    } label: {
-                        Text("A−")
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 40, height: 30)
-                            .background(Capsule().fill(Color.white.opacity(0.18)))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!timerModel.canDecreaseMemoFontSize)
-                    .opacity(timerModel.canDecreaseMemoFontSize ? 1.0 : 0.38)
-
-                    HStack(spacing: 6) {
-                        ForEach(0..<totalSteps, id: \.self) { idx in
-                            Button {
-                                timerModel.setMemoFontSizeIndex(idx)
-                            } label: {
-                                Capsule()
-                                    .fill(idx <= timerModel.memoFontSizeIndex ? Color.white : Color.white.opacity(0.25))
-                                    .frame(height: idx == timerModel.memoFontSizeIndex ? 8 : 5)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 10)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-
-                    Button {
-                        timerModel.increaseMemoFontSize()
-                    } label: {
-                        Text("A+")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(width: 40, height: 30)
-                            .background(Capsule().fill(Color.white.opacity(0.18)))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!timerModel.canIncreaseMemoFontSize)
-                    .opacity(timerModel.canIncreaseMemoFontSize ? 1.0 : 0.38)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color.black.opacity(0.16))
-            )
-
-            HStack(spacing: 10) {
-                Button(hasActiveMemo ? "更新" : "表示") {
-                    isMemoFocused = false
-                    timerModel.setLiveActivityMemo(memoDraft)
-                }
-                .buttonStyle(LauncherPillStyle(mode: .primary))
-                .disabled(memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .opacity(memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1.0)
-
-                if hasActiveMemo {
-                    Button("削除") {
-                        isMemoFocused = false
-                        memoDraft = ""
-                        timerModel.clearLiveActivityMemo()
-                    }
-                    .buttonStyle(LauncherPillStyle(mode: .destructive))
-                }
-
-                Spacer()
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .glassCard(
-            cornerRadius: 20,
-            highlight: hasActiveMemo ? Color.white.opacity(0.18) : .clear
-        )
+struct MemoCompactPillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .opacity(configuration.isPressed ? 0.85 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.75), value: configuration.isPressed)
     }
 }
 
