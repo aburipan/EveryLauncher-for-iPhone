@@ -510,7 +510,7 @@ struct ContentView: View {
     }
 }
 
-// MARK: - Fullscreen Overlay View (縦横どちらでも画面中央に配置)
+// MARK: - Fullscreen Overlay View
 struct OverlayContainerView: View {
     let overlay: ActiveOverlay
     let now: Date
@@ -1188,7 +1188,7 @@ struct TimerDurationPickerSheet: View {
     }
 }
 
-// MARK: - Page 0: 24-Hour Forecast Page (縦向きは1画面8時間、横向きは7日間天気と同じ配置・サイズ)
+// MARK: - Page 0: 24-Hour Forecast Page
 struct ForecastHourlyPageView: View {
     @ObservedObject var weatherVM: WeatherViewModel
 
@@ -1328,4 +1328,60 @@ struct AppShortcut: Identifiable {
     let urlScheme: String
 }
 
-struct
+struct AppLauncherSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+
+    private let shortcuts: [AppShortcut] = [
+        AppShortcut(name: "Safari", icon: "safari.fill", urlScheme: "https://www.google.com"),
+        AppShortcut(name: "Maps", icon: "map.fill", urlScheme: "maps://"),
+        AppShortcut(name: "Calendar", icon: "calendar", urlScheme: "calshow://"),
+        AppShortcut(name: "Photos", icon: "photo.fill.on.rectangle.fill", urlScheme: "photos-redirect://"),
+        AppShortcut(name: "Music", icon: "music.note", urlScheme: "music://"),
+        AppShortcut(name: "Mail", icon: "envelope.fill", urlScheme: "mailto:"),
+        AppShortcut(name: "Notes", icon: "note.text", urlScheme: "mobilenotes://"),
+        AppShortcut(name: "Reminders", icon: "checklist", urlScheme: "x-apple-reminderkit://"),
+        AppShortcut(name: "Shortcuts", icon: "square.stack.3d.up.fill", urlScheme: "shortcuts://"),
+        AppShortcut(name: "Files", icon: "folder.fill", urlScheme: "shareddocuments://"),
+        AppShortcut(name: AppStrings.settings, icon: "gear", urlScheme: UIApplication.openSettingsURLString)
+    ]
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 18) {
+                    ForEach(shortcuts) { item in
+                        Button {
+                            if let url = URL(string: item.urlScheme) {
+                                openURL(url)
+                            }
+                        } label: {
+                            VStack(spacing: 8) {
+                                Image(systemName: item.icon)
+                                    .font(.system(size: 26))
+                                    .foregroundColor(.white)
+                                    .frame(width: 56, height: 56)
+                                    .background(RoundedRectangle(cornerRadius: 16).fill(Color.white.opacity(0.14)))
+                                Text(item.name)
+                                    .font(.caption)
+                                    .foregroundColor(.white)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(Color(red: 22/255, green: 40/255, blue: 18/255).ignoresSafeArea())
+            .navigationTitle(AppStrings.apps)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(AppStrings.close) { dismiss() }
+                }
+            }
+        }
+    }
+}
