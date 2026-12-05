@@ -112,6 +112,7 @@ jobs:
                   public var stopwatchPausedText: String
 
                   public var memoText: String
+                  public var memoFontSize: Double
 
                   public init(
                       hasTimer: Bool,
@@ -124,7 +125,8 @@ jobs:
                       stopwatchIsRunning: Bool,
                       stopwatchStartDate: Date? = nil,
                       stopwatchPausedText: String,
-                      memoText: String = ""
+                      memoText: String = "",
+                      memoFontSize: Double = 17.0
                   ) {
                       self.hasTimer = hasTimer
                       self.timerTitle = timerTitle
@@ -137,6 +139,7 @@ jobs:
                       self.stopwatchStartDate = stopwatchStartDate
                       self.stopwatchPausedText = stopwatchPausedText
                       self.memoText = memoText
+                      self.memoFontSize = memoFontSize
                   }
               }
 
@@ -165,7 +168,10 @@ jobs:
                   ActivityConfiguration(for: TimerActivityAttributes.self) { context in
                       let trimmedMemo = context.state.memoText.trimmingCharacters(in: .whitespacesAndNewlines)
                       if !trimmedMemo.isEmpty {
-                          // メモ設定時：ロック画面・バナーはメモのみ表示（タイマー・ストップウォッチは非表示）
+                          // メモ設定時：ロック画面・バナーはメモのみを指定フォントサイズで表示
+                          let fontSize = CGFloat(context.state.memoFontSize > 0 ? context.state.memoFontSize : 17.0)
+                          let maxLines = fontSize >= 26 ? 2 : (fontSize >= 21 ? 3 : 4)
+
                           VStack(alignment: .leading, spacing: 6) {
                               HStack(spacing: 6) {
                                   Image(systemName: "note.text")
@@ -181,9 +187,10 @@ jobs:
                               }
 
                               Text(trimmedMemo)
-                                  .font(.body.weight(.medium))
+                                  .font(.system(size: fontSize, weight: .medium))
                                   .foregroundColor(.white)
-                                  .lineLimit(4)
+                                  .lineLimit(maxLines)
+                                  .minimumScaleFactor(0.85)
                                   .fixedSize(horizontal: false, vertical: true)
                           }
                           .padding(.horizontal, 16)
@@ -230,8 +237,9 @@ jobs:
                                       .padding(.bottom, 4)
                               } else {
                                   let trimmedMemo = context.state.memoText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                  let diFontSize = min(CGFloat(context.state.memoFontSize > 0 ? context.state.memoFontSize : 15.0), 20.0)
                                   Text(trimmedMemo)
-                                      .font(.subheadline)
+                                      .font(.system(size: diFontSize))
                                       .foregroundColor(.white.opacity(0.9))
                                       .lineLimit(2)
                                       .frame(maxWidth: .infinity, alignment: .leading)
