@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
@@ -755,7 +755,58 @@ jobs:
           }
           ''')
 
-          # 6. AppIcon Contents.json
+          # 6. Sources/Intents/LauncherAppIntents.swift (Combine import 修正済み)
+          write_file("Sources/Intents/LauncherAppIntents.swift", r'''import AppIntents
+          import Combine
+          import Foundation
+
+          @MainActor
+          final class ShortcutNavigationController: ObservableObject {
+              static let shared = ShortcutNavigationController()
+
+              @Published var shouldOpenMemoEditor: Bool = false
+
+              private init() {}
+
+              func requestOpenMemoEditor() {
+                  shouldOpenMemoEditor = true
+              }
+
+              func consumeOpenMemoEditor() {
+                  shouldOpenMemoEditor = false
+              }
+          }
+
+          struct OpenLiveActivityMemoIntent: AppIntent {
+              static var title: LocalizedStringResource = "ライブアクティビティのメモ設定を開く"
+              static var description = IntentDescription("Every Launcherを開き、ライブアクティビティのメモ設定画面を直接表示します。")
+              static var openAppWhenRun: Bool = true
+
+              func perform() async throws -> some IntentResult {
+                  await MainActor.run {
+                      ShortcutNavigationController.shared.requestOpenMemoEditor()
+                  }
+                  return .result()
+              }
+          }
+
+          struct EveryLauncherAppShortcuts: AppShortcutsProvider {
+              static var appShortcuts: [AppIntents.AppShortcut] {
+                  AppIntents.AppShortcut(
+                      intent: OpenLiveActivityMemoIntent(),
+                      phrases: [
+                          "\(.applicationName)でライブアクティビティのメモ設定を開く",
+                          "\(.applicationName)のライブアクティビティメモを開く",
+                          "\(.applicationName)のメモ設定を開く"
+                      ],
+                      shortTitle: "ライブアクティビティ メモ設定",
+                      systemImageName: "note.text"
+                  )
+              }
+          }
+          ''')
+
+          # 7. AppIcon Contents.json
           write_file("Assets.xcassets/Contents.json", r'''{
             "info" : {
               "author" : "xcode",
@@ -780,7 +831,7 @@ jobs:
           }
           ''')
 
-          # 7. icon.png -> AppIcon.png
+          # 8. icon.png -> AppIcon.png
           write_file("/tmp/make_icon.swift", r'''import Foundation
           import CoreGraphics
           import ImageIO
@@ -836,7 +887,18 @@ jobs:
 
           xcodegen generate
           set -o pipefail
-          xcodebuild             -project EveryLauncher.xcodeproj             -scheme EveryLauncher             -configuration Release             -sdk iphoneos             -derivedDataPath build             CODE_SIGN_STYLE=Manual             DEVELOPMENT_TEAM=""             PROVISIONING_PROFILE_SPECIFIER=""             CODE_SIGNING_ALLOWED=NO             CODE_SIGNING_REQUIRED=NO             CODE_SIGN_IDENTITY="" 2>&1 | tee build.log || {
+          xcodebuild \
+            -project EveryLauncher.xcodeproj \
+            -scheme EveryLauncher \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" 2>&1 | tee build.log || {
               echo "=== BUILD ERRORS ==="
               grep -E "error:|fatal error:" build.log || true
               echo "=== LAST 80 LINES OF BUILD LOG ==="
