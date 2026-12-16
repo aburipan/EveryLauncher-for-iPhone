@@ -481,6 +481,7 @@ struct ContentView: View {
     @StateObject private var weatherVM = WeatherViewModel()
     @StateObject private var calendarVM = CalendarViewModel()
     @StateObject private var timerModel = TimerControllerModel()
+    @ObservedObject private var shortcutNav = ShortcutNavigationController.shared
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var currentPage = 1
@@ -610,6 +611,36 @@ struct ContentView: View {
             calendarVM.load()
             BackgroundAudioAlarmManager.shared.requestNotificationPermission()
             timerModel.syncLiveActivity()
+            if shortcutNav.shouldOpenMemoEditor {
+                openMemoEditorFromShortcut()
+            }
+        }
+        .onChange(of: shortcutNav.shouldOpenMemoEditor) { _, shouldOpen in
+            if shouldOpen {
+                openMemoEditorFromShortcut()
+            }
+        }
+        .onOpenURL { url in
+            handleIncomingURL(url)
+        }
+    }
+
+    private func openMemoEditorFromShortcut() {
+        shortcutNav.consumeOpenMemoEditor()
+        showAppLauncher = false
+        timerModel.showDurationPicker = false
+        currentPage = 2
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.96)) {
+            activeOverlay = .memoEditor
+        }
+    }
+
+    private func handleIncomingURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "everylauncher" else { return }
+        let host = url.host?.lowercased() ?? ""
+        let path = url.path.lowercased()
+        if host == "memo" || host == "liveactivity-memo" || path.contains("memo") {
+            openMemoEditorFromShortcut()
         }
     }
 }
