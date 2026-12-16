@@ -25,3 +25,6 @@ targets:
         NSLocationWhenInUseUsageDescription: "現在地の天気予報を表示するために位置情報を使用します。"
         NSCalendarsUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
         NSCalendarsFullAccessUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
+        LSApplicationQueriesSchemes:
+          - com.google.calendar
+          - googlecalendar
