@@ -481,6 +481,7 @@ struct ContentView: View {
     @StateObject private var weatherVM = WeatherViewModel()
     @StateObject private var calendarVM = CalendarViewModel()
     @StateObject private var timerModel = TimerControllerModel()
+    @ObservedObject private var shortcutNav = ShortcutNavigationController.shared
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var currentPage = 1
@@ -498,7 +499,9 @@ struct ContentView: View {
         ZStack {
             WeatherBackgroundView(
                 condition: weatherVM.weather?.condition ?? .clear,
-                hour: currentHour
+                hour: currentHour,
+                weather: weatherVM.weather,
+                now: now
             )
 
             VStack(spacing: 8) {
@@ -608,6 +611,36 @@ struct ContentView: View {
             calendarVM.load()
             BackgroundAudioAlarmManager.shared.requestNotificationPermission()
             timerModel.syncLiveActivity()
+            if shortcutNav.shouldOpenMemoEditor {
+                openMemoEditorFromShortcut()
+            }
+        }
+        .onChange(of: shortcutNav.shouldOpenMemoEditor) { _, shouldOpen in
+            if shouldOpen {
+                openMemoEditorFromShortcut()
+            }
+        }
+        .onOpenURL { url in
+            handleIncomingURL(url)
+        }
+    }
+
+    private func openMemoEditorFromShortcut() {
+        shortcutNav.consumeOpenMemoEditor()
+        showAppLauncher = false
+        timerModel.showDurationPicker = false
+        currentPage = 2
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.96)) {
+            activeOverlay = .memoEditor
+        }
+    }
+
+    private func handleIncomingURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "everylauncher" else { return }
+        let host = url.host?.lowercased() ?? ""
+        let path = url.path.lowercased()
+        if host == "memo" || host == "liveactivity-memo" || path.contains("memo") {
+            openMemoEditorFromShortcut()
         }
     }
 }
@@ -1769,146 +1802,13 @@ struct ForecastHourlyPageView: View {
 
             Group {
                 if isLandscape {
-                    VStack(spacing: 12) {
-                        Spacer(minLength: 0)
-
-                        HStack {
-                            Spacer()
-                            Text(AppStrings.weatherNext24Hours)
-                                .font(.title3.weight(.semibold))
-                                .foregroundColor(.white)
-                            Spacer()
-                        }
-                        .overlay(alignment: .trailing) {
-                            refreshButton
-                        }
-
-                        if let w = weatherVM.weather, !w.hourly.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 14) {
-                                    ForEach(Array(w.hourly.enumerated()), id: \.element.id) { index, item in
-                                        VStack(spacing: 6) {
-                                            Text(item.timeLabel)
-                                                .font(.subheadline.weight(.medium))
-                                                .foregroundColor(.white)
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.8)
-
-                                            Text(item.condition.emoji(isDay: item.isDay))
-                                                .font(.system(size: 32))
-
-                                            Text(item.condition.label)
-                                                .font(.caption)
-                                                .foregroundColor(.white.opacity(0.85))
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.72)
-                                                .allowsTightening(true)
-
-                                            Text("\(item.temperature)°C")
-                                                .font(.title3.weight(.medium))
-                                                .monospacedDigit()
-                                                .lineLimit(1)
-                                                .foregroundColor(.white)
-
-                                            Text("💧\(item.precipitationProbability)%")
-                                                .font(.caption)
-                                                .lineLimit(1)
-                                                .foregroundColor(.white.opacity(0.85))
-                                        }
-                                        .padding(.vertical, 12)
-                                        .padding(.horizontal, 10)
-                                        .frame(width: 120)
-                                        .glassCard(
-                                            cornerRadius: 20,
-                                            highlight: index == 0 ? Color.white.opacity(0.26) : .clear
-                                        )
-                                    }
-                                }
-                                .padding(.horizontal, 4)
-                            }
-                        } else {
-                            Text(weatherVM.statusMessage)
-                                .font(.body)
-                                .foregroundColor(.white.opacity(0.85))
-                        }
-
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    landscapeContent
                 } else {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(alignment: .center, spacing: 12) {
-                            Text(AppStrings.weatherNext24Hours)
-                                .font(.title3.weight(.semibold))
-                                .foregroundColor(.white)
-
-                            Spacer()
-
-                            refreshButton
-                        }
-                        .padding(.top, 10)
-
-                        if let w = weatherVM.weather, !w.hourly.isEmpty {
-                            ScrollView(.vertical, showsIndicators: false) {
-                                VStack(spacing: rowSpacing) {
-                                    ForEach(Array(w.hourly.enumerated()), id: \.element.id) { index, item in
-                                        HStack(spacing: 8) {
-                                            Text(item.timeLabel)
-                                                .font(.system(size: 15, weight: .semibold))
-                                                .monospacedDigit()
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.85)
-                                                .foregroundColor(.white)
-                                                .frame(width: 46, alignment: .leading)
-
-                                            Text(item.condition.emoji(isDay: item.isDay))
-                                                .font(.system(size: 25))
-                                                .fixedSize(horizontal: true, vertical: false)
-
-                                            Text(item.condition.label)
-                                                .font(.system(size: 14, weight: .regular))
-                                                .foregroundColor(.white.opacity(0.9))
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.72)
-                                                .allowsTightening(true)
-                                                .layoutPriority(1)
-
-                                            Spacer(minLength: 4)
-
-                                            Text("💧\(item.precipitationProbability)%")
-                                                .font(.system(size: 13, weight: .medium))
-                                                .monospacedDigit()
-                                                .foregroundColor(.white.opacity(0.82))
-                                                .lineLimit(1)
-                                                .fixedSize(horizontal: true, vertical: false)
-
-                                            Text("\(item.temperature)°C")
-                                                .font(.system(size: 18, weight: .semibold))
-                                                .monospacedDigit()
-                                                .lineLimit(1)
-                                                .fixedSize(horizontal: true, vertical: false)
-                                                .foregroundColor(.white)
-                                                .frame(minWidth: 46, alignment: .trailing)
-                                        }
-                                        .padding(.horizontal, 14)
-                                        .frame(height: rowHeight)
-                                        .glassCard(
-                                            cornerRadius: 18,
-                                            highlight: index == 0 ? Color.white.opacity(0.24) : .clear
-                                        )
-                                    }
-                                }
-                                .padding(.bottom, 16)
-                            }
-                        } else {
-                            Text(weatherVM.statusMessage)
-                                .font(.subheadline)
-                                .foregroundColor(.white.opacity(0.85))
-                                .padding(20)
-                                .glassCard()
-                        }
-                    }
-                    .frame(width: geo.size.width - 40, height: geo.size.height, alignment: .topLeading)
+                    portraitContent(
+                        geoSize: geo.size,
+                        rowSpacing: rowSpacing,
+                        rowHeight: rowHeight
+                    )
                 }
             }
             .padding(.horizontal, isLandscape ? 24 : 20)
@@ -1918,8 +1818,160 @@ struct ForecastHourlyPageView: View {
             }
         }
     }
-}
 
+    private var landscapeContent: some View {
+        VStack(spacing: 12) {
+            Spacer(minLength: 0)
+
+            HStack {
+                Spacer()
+                Text(AppStrings.weatherNext24Hours)
+                    .font(.title3.weight(.semibold))
+                    .foregroundColor(.white)
+                Spacer()
+            }
+            .overlay(alignment: .trailing) {
+                refreshButton
+            }
+
+            if let w = weatherVM.weather, !w.hourly.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(Array(w.hourly.enumerated()), id: \.element.id) { index, item in
+                            hourlyLandscapeCard(item: item, isFirst: index == 0)
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                }
+            } else {
+                Text(weatherVM.statusMessage)
+                    .font(.body)
+                    .foregroundColor(.white.opacity(0.85))
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func hourlyLandscapeCard(item: HourForecast, isFirst: Bool) -> some View {
+        VStack(spacing: 6) {
+            Text(item.timeLabel)
+                .font(.subheadline.weight(.medium))
+                .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+
+            Text(item.condition.emoji(isDay: item.isDay))
+                .font(.system(size: 32))
+
+            Text(item.condition.label)
+                .font(.caption)
+                .foregroundColor(.white.opacity(0.85))
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .allowsTightening(true)
+
+            Text("\(item.temperature)°C")
+                .font(.title3.weight(.medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .foregroundColor(.white)
+
+            Text("💧\(item.precipitationProbability)%")
+                .font(.caption)
+                .lineLimit(1)
+                .foregroundColor(.white.opacity(0.85))
+        }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 10)
+        .frame(width: 120)
+        .glassCard(
+            cornerRadius: 20,
+            highlight: isFirst ? Color.white.opacity(0.26) : .clear
+        )
+    }
+
+    private func portraitContent(geoSize: CGSize, rowSpacing: CGFloat, rowHeight: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                Text(AppStrings.weatherNext24Hours)
+                    .font(.title3.weight(.semibold))
+                    .foregroundColor(.white)
+
+                Spacer()
+
+                refreshButton
+            }
+            .padding(.top, 10)
+
+            if let w = weatherVM.weather, !w.hourly.isEmpty {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: rowSpacing) {
+                        ForEach(Array(w.hourly.enumerated()), id: \.element.id) { index, item in
+                            hourlyPortraitRow(item: item, isFirst: index == 0, rowHeight: rowHeight)
+                        }
+                    }
+                    .padding(.bottom, 16)
+                }
+            } else {
+                Text(weatherVM.statusMessage)
+                    .font(.subheadline)
+                    .foregroundColor(.white.opacity(0.85))
+                    .padding(20)
+                    .glassCard()
+            }
+        }
+        .frame(width: geoSize.width - 40, height: geoSize.height, alignment: .topLeading)
+    }
+
+    private func hourlyPortraitRow(item: HourForecast, isFirst: Bool, rowHeight: CGFloat) -> some View {
+        HStack(spacing: 8) {
+            Text(item.timeLabel)
+                .font(.system(size: 15, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .foregroundColor(.white)
+                .frame(width: 46, alignment: .leading)
+
+            Text(item.condition.emoji(isDay: item.isDay))
+                .font(.system(size: 25))
+                .fixedSize(horizontal: true, vertical: false)
+
+            Text(item.condition.label)
+                .font(.system(size: 14, weight: .regular))
+                .foregroundColor(.white.opacity(0.9))
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .allowsTightening(true)
+                .layoutPriority(1)
+
+            Spacer(minLength: 4)
+
+            Text("💧\(item.precipitationProbability)%")
+                .font(.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .foregroundColor(.white.opacity(0.82))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+
+            Text("\(item.temperature)°C")
+                .font(.system(size: 18, weight: .semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundColor(.white)
+                .frame(minWidth: 46, alignment: .trailing)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: rowHeight)
+        .glassCard(
+            cornerRadius: 18,
+            highlight: isFirst ? Color.white.opacity(0.24) : .clear
+        )
+    }
+}
 // MARK: - App Launcher Sheet
 enum AppCategory: String, CaseIterable, Identifiable {
     case all = "すべて"
