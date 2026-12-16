@@ -1,68 +1,504 @@
-name: EveryLauncher
-options:
-  bundleIdPrefix: jp.aburipan
-  deploymentTarget:
-    iOS: "17.0"
-settings:
-  base:
-    SWIFT_VERSION: "5.9"
-targets:
-  EveryLauncher:
-    type: application
-    platform: iOS
-    sources:
-      - path: Sources
-      - path: Shared
-      - path: Assets.xcassets
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-    dependencies:
-      - target: EveryLauncherWidget
-        embed: true
-    info:
-      path: Info.plist
-      properties:
-        CFBundleDisplayName: Every Launcher
-        CFBundleShortVersionString: "1.2.0"
-        CFBundleVersion: "2"
-        UILaunchScreen: {}
-        UIStatusBarHidden: true
-        CFBundleURLTypes:
-          - CFBundleTypeRole: Editor
-            CFBundleURLName: jp.aburipan.everylauncher
-            CFBundleURLSchemes:
-              - everylauncher
-        UIViewControllerBasedStatusBarAppearance: false
-        NSSupportsLiveActivities: true
-        UIBackgroundModes:
-          - audio
-        NSLocationWhenInUseUsageDescription: "現在地の天気予報を表示するために位置情報を使用します。"
-        NSCalendarsUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
-        NSCalendarsFullAccessUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
-        NSCameraUsageDescription: "ランチャーからカメラを起動して写真や動画を撮影するために使用します。"
-        NSPhotoLibraryAddUsageDescription: "撮影した写真を写真ライブラリに保存するために使用します。"
-        LSApplicationQueriesSchemes:
-          - googlecalendar
-          - com.google.calendar
-          - camera
+name: Build Unsigned IPA
 
-  EveryLauncherWidget:
-    type: app-extension
-    platform: iOS
-    sources:
-      - path: WidgetExtension
-      - path: Shared
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher.widget
-        SKIP_INSTALL: YES
-    info:
-      path: WidgetInfo.plist
-      properties:
-        CFBundleDisplayName: EveryLauncherWidget
-        CFBundleShortVersionString: "1.2.0"
-        CFBundleVersion: "2"
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Prepare Files, AppIcon and Build Unsigned IPA
+        run: |
+          ROOT_DIR=$(pwd)
+          if [ -f "EveryLauncher-iOS/project.yml" ]; then
+            cd EveryLauncher-iOS
+          fi
+
+          [ -f "$ROOT_DIR/icon.png" ] && [ ! -f "icon.png" ] && cp "$ROOT_DIR/icon.png" .
+
+          python3 - << 'PYEOF'
+          import os
+          import subprocess
+
+          def write_file(path, content):
+              os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(content)
+
+          # 1. project.yml
+          write_file("project.yml", r'''name: EveryLauncher
+          options:
+            bundleIdPrefix: jp.aburipan
+            deploymentTarget:
+              iOS: "17.0"
+          settings:
+            base:
+              SWIFT_VERSION: "5.9"
+          targets:
+            EveryLauncher:
+              type: application
+              platform: iOS
+              sources:
+                - path: Sources
+                - path: Shared
+                - path: Assets.xcassets
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher
+                  ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+              dependencies:
+                - target: EveryLauncherWidget
+                  embed: true
+              info:
+                path: Info.plist
+                properties:
+                  CFBundleDisplayName: Every Launcher
+                  CFBundleShortVersionString: "1.2.0"
+                  CFBundleVersion: "2"
+                  UILaunchScreen: {}
+                  UIStatusBarHidden: true
+                  CFBundleURLTypes:
+                    - CFBundleTypeRole: Editor
+                      CFBundleURLName: jp.aburipan.everylauncher
+                      CFBundleURLSchemes:
+                        - everylauncher
+                  UIViewControllerBasedStatusBarAppearance: false
+                  NSSupportsLiveActivities: true
+                  UIBackgroundModes:
+                    - audio
+                  NSLocationWhenInUseUsageDescription: "現在地の天気予報を表示するために位置情報を使用します。"
+                  NSCalendarsUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
+                  NSCalendarsFullAccessUsageDescription: "ホーム画面と予定ページに直近7日間のカレンダー予定を表示します。"
+                  NSCameraUsageDescription: "ランチャーからカメラを起動して写真や動画を撮影するために使用します。"
+                  NSPhotoLibraryAddUsageDescription: "撮影した写真を写真ライブラリに保存するために使用します。"
+                  LSApplicationQueriesSchemes:
+                    - googlecalendar
+                    - com.google.calendar
+                    - camera
+
+            EveryLauncherWidget:
+              type: app-extension
+              platform: iOS
+              sources:
+                - path: WidgetExtension
+                - path: Shared
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: jp.aburipan.everylauncher.widget
+                  SKIP_INSTALL: YES
+              info:
+                path: WidgetInfo.plist
+                properties:
+                  CFBundleDisplayName: EveryLauncherWidget
+                  CFBundleShortVersionString: "1.2.0"
+                  CFBundleVersion: "2"
+                  NSExtension:
+                    NSExtensionPointIdentifier: com.apple.widgetkit-extension
+          ''')
+
+          # 2. Shared/TimerActivityAttributes.swift
+          write_file("Shared/TimerActivityAttributes.swift", r'''import Foundation
+          import ActivityKit
+
+          public struct TimerActivityAttributes: ActivityAttributes {
+              public struct ContentState: Codable, Hashable {
+                  public var hasTimer: Bool
+                  public var timerTitle: String
+                  public var timerIsRunning: Bool
+                  public var timerEndDate: Date?
+                  public var timerPausedText: String
+
+                  public var hasStopwatch: Bool
+                  public var stopwatchTitle: String
+                  public var stopwatchIsRunning: Bool
+                  public var stopwatchStartDate: Date?
+                  public var stopwatchPausedText: String
+
+                  public var memoText: String
+                  public var memoFontSize: Double
+
+                  public init(
+                      hasTimer: Bool,
+                      timerTitle: String,
+                      timerIsRunning: Bool,
+                      timerEndDate: Date? = nil,
+                      timerPausedText: String,
+                      hasStopwatch: Bool,
+                      stopwatchTitle: String,
+                      stopwatchIsRunning: Bool,
+                      stopwatchStartDate: Date? = nil,
+                      stopwatchPausedText: String,
+                      memoText: String = "",
+                      memoFontSize: Double = 17.0
+                  ) {
+                      self.hasTimer = hasTimer
+                      self.timerTitle = timerTitle
+                      self.timerIsRunning = timerIsRunning
+                      self.timerEndDate = timerEndDate
+                      self.timerPausedText = timerPausedText
+                      self.hasStopwatch = hasStopwatch
+                      self.stopwatchTitle = stopwatchTitle
+                      self.stopwatchIsRunning = stopwatchIsRunning
+                      self.stopwatchStartDate = stopwatchStartDate
+                      self.stopwatchPausedText = stopwatchPausedText
+                      self.memoText = memoText
+                      self.memoFontSize = memoFontSize
+                  }
+              }
+
+              public var appName: String
+
+              public init(appName: String = "Every Launcher") {
+                  self.appName = appName
+              }
+          }
+          ''')
+
+          # 3. WidgetExtension/EveryLauncherWidget.swift
+          write_file("WidgetExtension/EveryLauncherWidget.swift", r'''import WidgetKit
+          import SwiftUI
+          import ActivityKit
+
+          @main
+          struct EveryLauncherWidgetBundle: WidgetBundle {
+              var body: some Widget {
+                  EveryLauncherLiveActivity()
+              }
+          }
+
+          struct EveryLauncherLiveActivity: Widget {
+              var body: some WidgetConfiguration {
+                  ActivityConfiguration(for: TimerActivityAttributes.self) { context in
+                      let trimmedMemo = context.state.memoText.trimmingCharacters(in: .whitespacesAndNewlines)
+                      if !trimmedMemo.isEmpty {
+                          let fontSize = CGFloat(context.state.memoFontSize > 0 ? context.state.memoFontSize : 17.0)
+                          let maxLines = fontSize >= 26 ? 2 : (fontSize >= 21 ? 3 : 4)
+
+                          VStack(alignment: .leading, spacing: 6) {
+                              HStack(spacing: 6) {
+                                  Image(systemName: "note.text")
+                                      .font(.caption)
+                                      .foregroundColor(.yellow)
+                                  Text("メモ")
+                                      .font(.caption.weight(.semibold))
+                                      .foregroundColor(.white.opacity(0.75))
+                                  Spacer()
+                                  Text("Every Launcher")
+                                      .font(.caption2)
+                                      .foregroundColor(.white.opacity(0.5))
+                              }
+
+                              Text(trimmedMemo)
+                                  .font(.system(size: fontSize, weight: .medium))
+                                  .foregroundColor(.white)
+                                  .lineLimit(maxLines)
+                                  .minimumScaleFactor(0.85)
+                                  .fixedSize(horizontal: false, vertical: true)
+                          }
+                          .padding(.horizontal, 16)
+                          .padding(.vertical, 14)
+                          .frame(maxWidth: .infinity, alignment: .leading)
+                          .activityBackgroundTint(Color.black.opacity(0.85))
+                          .activitySystemActionForegroundColor(.white)
+                      } else {
+                          ExpandedTimersLayoutView(state: context.state, isLockScreen: true)
+                              .padding(.horizontal, 16)
+                              .padding(.vertical, 14)
+                              .activityBackgroundTint(Color.black.opacity(0.85))
+                              .activitySystemActionForegroundColor(.white)
+                      }
+
+                  } dynamicIsland: { context in
+                      let trimmedMemo = context.state.memoText.trimmingCharacters(in: .whitespacesAndNewlines)
+                      let isMemoOnly = !context.state.hasTimer && !context.state.hasStopwatch && !trimmedMemo.isEmpty
+
+                      return DynamicIsland {
+                          DynamicIslandExpandedRegion(.leading) {
+                              if context.state.hasTimer || context.state.hasStopwatch {
+                                  HStack(spacing: 4) {
+                                      Image(systemName: "clock.fill")
+                                          .font(.caption2)
+                                          .foregroundColor(.yellow)
+                                      Text("Every Launcher")
+                                          .font(.caption2.weight(.medium))
+                                          .foregroundColor(.white.opacity(0.7))
+                                          .lineLimit(1)
+                                  }
+                              } else if isMemoOnly {
+                                  HStack(spacing: 4) {
+                                      Image(systemName: "note.text")
+                                          .font(.caption2)
+                                          .foregroundColor(.yellow)
+                                      Text("メモ")
+                                          .font(.caption2.weight(.semibold))
+                                          .foregroundColor(.white.opacity(0.8))
+                                          .lineLimit(1)
+                                  }
+                              }
+                          }
+
+                          DynamicIslandExpandedRegion(.trailing) {
+                              if context.state.hasTimer && context.state.hasStopwatch {
+                                  Text("2件")
+                                      .font(.caption2)
+                                      .foregroundColor(.white.opacity(0.55))
+                              } else if isMemoOnly {
+                                  Text("Every Launcher")
+                                      .font(.caption2)
+                                      .foregroundColor(.white.opacity(0.5))
+                                      .lineLimit(1)
+                              }
+                          }
+
+                          DynamicIslandExpandedRegion(.bottom) {
+                              if context.state.hasTimer || context.state.hasStopwatch {
+                                  ExpandedTimersLayoutView(state: context.state, isLockScreen: false)
+                                      .padding(.top, 2)
+                                      .padding(.bottom, 4)
+                              } else if isMemoOnly {
+                                  let rawSize = CGFloat(context.state.memoFontSize > 0 ? context.state.memoFontSize : 17.0)
+                                  let diFontSize = min(rawSize, 22.0)
+                                  Text(trimmedMemo)
+                                      .font(.system(size: diFontSize, weight: .medium))
+                                      .foregroundColor(.white)
+                                      .lineLimit(3)
+                                      .minimumScaleFactor(0.8)
+                                      .frame(maxWidth: .infinity, alignment: .leading)
+                                      .padding(.horizontal, 4)
+                                      .padding(.top, 2)
+                                      .padding(.bottom, 4)
+                              }
+                          }
+                      } compactLeading: {
+                          if context.state.hasTimer && context.state.hasStopwatch {
+                              HStack(spacing: 2) {
+                                  Image(systemName: "timer")
+                                      .font(.caption2)
+                                      .foregroundColor(.yellow)
+                                  Image(systemName: "stopwatch")
+                                      .font(.caption2)
+                                      .foregroundColor(.cyan)
+                              }
+                          } else if context.state.hasTimer {
+                              Image(systemName: "timer")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else if context.state.hasStopwatch {
+                              Image(systemName: "stopwatch")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else if isMemoOnly {
+                              Image(systemName: "note.text")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          }
+                      } compactTrailing: {
+                          if context.state.hasTimer {
+                              LiveTimeTextView(
+                                  mode: "timer",
+                                  isRunning: context.state.timerIsRunning,
+                                  endDate: context.state.timerEndDate,
+                                  startDate: nil,
+                                  pausedText: context.state.timerPausedText,
+                                  fontSize: 13,
+                                  isCompact: true
+                              )
+                          } else if context.state.hasStopwatch {
+                              LiveTimeTextView(
+                                  mode: "stopwatch",
+                                  isRunning: context.state.stopwatchIsRunning,
+                                  endDate: nil,
+                                  startDate: context.state.stopwatchStartDate,
+                                  pausedText: context.state.stopwatchPausedText,
+                                  fontSize: 13,
+                                  isCompact: true
+                              )
+                          } else if isMemoOnly {
+                              Text(trimmedMemo)
+                                  .font(.system(size: 12, weight: .medium))
+                                  .foregroundColor(.white)
+                                  .lineLimit(1)
+                                  .frame(maxWidth: 88, alignment: .trailing)
+                          }
+                      } minimal: {
+                          if context.state.hasTimer {
+                              Image(systemName: "timer")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else if context.state.hasStopwatch {
+                              Image(systemName: "stopwatch")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          } else if isMemoOnly {
+                              Image(systemName: "note.text")
+                                  .font(.caption2)
+                                  .foregroundColor(.yellow)
+                          }
+                      }
+                  }
+              }
+          }
+
+          struct ExpandedTimersLayoutView: View {
+              let state: TimerActivityAttributes.ContentState
+              let isLockScreen: Bool
+
+              var body: some View {
+                  if state.hasTimer && state.hasStopwatch {
+                      VStack(spacing: 8) {
+                          HStack(spacing: 10) {
+                              Image(systemName: "timer")
+                                  .font(.subheadline)
+                                  .foregroundColor(.yellow)
+                                  .frame(width: 20)
+                              Text(state.timerTitle)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.9))
+                                  .lineLimit(1)
+                              Spacer()
+                              LiveTimeTextView(
+                                  mode: "timer",
+                                  isRunning: state.timerIsRunning,
+                                  endDate: state.timerEndDate,
+                                  startDate: nil,
+                                  pausedText: state.timerPausedText,
+                                  fontSize: isLockScreen ? 24 : 22,
+                                  isCompact: false,
+                                  textAlignment: .trailing
+                              )
+                          }
+
+                          Rectangle()
+                              .fill(Color.white.opacity(0.2))
+                              .frame(height: 1)
+
+                          HStack(spacing: 10) {
+                              Image(systemName: "stopwatch")
+                                  .font(.subheadline)
+                                  .foregroundColor(.cyan)
+                                  .frame(width: 20)
+                              Text(state.stopwatchTitle)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.9))
+                                  .lineLimit(1)
+                              Spacer()
+                              LiveTimeTextView(
+                                  mode: "stopwatch",
+                                  isRunning: state.stopwatchIsRunning,
+                                  endDate: nil,
+                                  startDate: state.stopwatchStartDate,
+                                  pausedText: state.stopwatchPausedText,
+                                  fontSize: isLockScreen ? 24 : 22,
+                                  isCompact: false,
+                                  textAlignment: .trailing
+                              )
+                          }
+                      }
+                      .padding(.horizontal, 4)
+                      .frame(maxWidth: .infinity)
+
+                  } else if state.hasTimer {
+                      VStack(spacing: 4) {
+                          HStack(spacing: 6) {
+                              Image(systemName: "timer")
+                                  .font(.subheadline)
+                                  .foregroundColor(.yellow)
+                              Text(state.timerTitle)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.9))
+                                  .lineLimit(1)
+                          }
+
+                          LiveTimeTextView(
+                              mode: "timer",
+                              isRunning: state.timerIsRunning,
+                              endDate: state.timerEndDate,
+                              startDate: nil,
+                              pausedText: state.timerPausedText,
+                              fontSize: isLockScreen ? 30 : 28,
+                              isCompact: false,
+                              textAlignment: .center
+                          )
+                      }
+                      .frame(maxWidth: .infinity, alignment: .center)
+
+                  } else if state.hasStopwatch {
+                      VStack(spacing: 4) {
+                          HStack(spacing: 6) {
+                              Image(systemName: "stopwatch")
+                                  .font(.subheadline)
+                                  .foregroundColor(.yellow)
+                              Text(state.stopwatchTitle)
+                                  .font(.subheadline.weight(.medium))
+                                  .foregroundColor(.white.opacity(0.9))
+                                  .lineLimit(1)
+                          }
+
+                          LiveTimeTextView(
+                              mode: "stopwatch",
+                              isRunning: state.stopwatchIsRunning,
+                              endDate: nil,
+                              startDate: state.stopwatchStartDate,
+                              pausedText: state.stopwatchPausedText,
+                              fontSize: isLockScreen ? 30 : 28,
+                              isCompact: false,
+                              textAlignment: .center
+                          )
+                      }
+                      .frame(maxWidth: .infinity, alignment: .center)
+                  }
+              }
+          }
+
+          struct LiveTimeTextView: View {
+              let mode: String
+              let isRunning: Bool
+              let endDate: Date?
+              let startDate: Date?
+              let pausedText: String
+              let fontSize: CGFloat
+              let isCompact: Bool
+              var textAlignment: TextAlignment = .center
+
+              private var hasHours: Bool {
+                  if isRunning {
+                      if mode == "timer", let end = endDate {
+                          return end.timeIntervalSinceNow >= 3600
+                      } else if mode == "stopwatch", let start = startDate {
+                          return Date.now.timeIntervalSince(start) >= 3600
+                      }
+                  }
+                  return pausedText.filter({ $0 == ":" }).count >= 2
+              }
+
+              private var compactWidth: CGFloat {
+                  if !isRunning && mode == "stopwatch" {
+                      return 52
+                  }
+                  return hasHours ? 56 : 42
+              }
+
+              private var frameAlignment: Alignment {
+                  if isCompact || textAlignment == .trailing {
+                      return .trailing
+                  }
+                  return .center
+              }
+
+              var body: some View {
+                  Group {
+                      if isRunning {
+                          if mode == "timer", let end = endDate {
+                              let safeEnd = max(Date.now, end)
+                              Text(timerInterval: Date.now...safeEnd, countsDown: true)
+                          } else if mode == "stopwatch", let start = startDate {
+                              let
