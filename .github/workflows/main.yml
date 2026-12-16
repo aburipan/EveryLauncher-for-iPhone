@@ -65,6 +65,11 @@ jobs:
                   CFBundleVersion: "1"
                   UILaunchScreen: {}
                   UIStatusBarHidden: true
+                  CFBundleURLTypes:
+                    - CFBundleTypeRole: Editor
+                      CFBundleURLName: jp.aburipan.everylauncher
+                      CFBundleURLSchemes:
+                        - everylauncher
                   UIViewControllerBasedStatusBarAppearance: false
                   NSSupportsLiveActivities: true
                   UIBackgroundModes:
