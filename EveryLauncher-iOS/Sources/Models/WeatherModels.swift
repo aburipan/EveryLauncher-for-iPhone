@@ -41,6 +41,19 @@ enum WeatherCondition: String {
         }
     }
 
+    func emoji(isDay: Bool) -> String {
+        switch self {
+        case .clear: return isDay ? "☀️" : "🌙"
+        case .partlyCloudy: return isDay ? "⛅️" : "☁️"
+        case .cloudy: return "☁️"
+        case .fog: return "🌫️"
+        case .drizzle: return "🌦️"
+        case .rain: return "🌧️"
+        case .snow: return "❄️"
+        case .storm: return "⛈️"
+        }
+    }
+
     func symbolName(isDay: Bool) -> String {
         switch self {
         case .clear: return isDay ? "sun.max.fill" : "moon.stars.fill"
@@ -77,6 +90,11 @@ struct WeatherData {
     let currentTemp: Int
     let condition: WeatherCondition
     let isDay: Bool
+    let cloudCover: Int
+    let windSpeed: Double
+    let windDirection: Double
+    let sunrise: Date?
+    let sunset: Date?
     let todayHigh: Int
     let todayLow: Int
     let hourly: [HourForecast]
@@ -94,7 +112,7 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
     private var hasFetched = false
     private var lastCoordinate: CLLocationCoordinate2D?
     private var autoRefreshTask: Task<Void, Never>?
-    private let refreshInterval: TimeInterval = 15 * 60 // 15分間隔
+    private static let quarterHourSeconds: TimeInterval = 15 * 60 // 毎時 00, 15, 30, 45 分
 
     override init() {
         super.init()
@@ -114,6 +132,15 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
         return fmt.string(from: date)
     }
 
+    private static func quarterHourBucket(for date: Date) -> Int {
+        Int(floor(date.timeIntervalSince1970 / quarterHourSeconds))
+    }
+
+    private static func nextQuarterHourDate(after date: Date) -> Date {
+        let currentBucket = floor(date.timeIntervalSince1970 / quarterHourSeconds)
+        return Date(timeIntervalSince1970: (currentBucket + 1.0) * quarterHourSeconds)
+    }
+
     func start() {
         startAutoRefreshLoop()
         requestWeatherUpdate(forceLocation: true)
@@ -126,7 +153,8 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
 
     func refreshIfNeeded() {
         guard !isRefreshing else { return }
-        if let last = lastUpdatedDate, Date().timeIntervalSince(last) < refreshInterval {
+        if let last = lastUpdatedDate,
+           Self.quarterHourBucket(for: last) == Self.quarterHourBucket(for: Date()) {
             return
         }
         requestWeatherUpdate(forceLocation: true)
@@ -136,8 +164,18 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
         guard autoRefreshTask == nil else { return }
         autoRefreshTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 15 * 60 * 1_000_000_000)
+                let now = Date()
+                let nextDate = Self.nextQuarterHourDate(after: now)
+                let delay = max(0.2, nextDate.timeIntervalSince(now))
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
                 guard !Task.isCancelled, let self else { break }
+
+                let remaining = nextDate.timeIntervalSinceNow
+                if remaining > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                    guard !Task.isCancelled else { break }
+                }
+
                 self.requestWeatherUpdate(forceLocation: true)
             }
         }
@@ -197,7 +235,7 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
         isRefreshing = true
         defer { isRefreshing = false }
 
-        let urlString = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=7&timezone=auto"
+        let urlString = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,weather_code,is_day,cloud_cover,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset&forecast_days=7&timezone=auto"
         guard let url = URL(string: urlString) else { return }
 
         do {
@@ -231,6 +269,13 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
             let outFmt = DateFormatter()
             outFmt.dateFormat = "M/d(E)"
 
+            let sunFmt = DateFormatter()
+            sunFmt.locale = Locale(identifier: "en_US_POSIX")
+            sunFmt.dateFormat = "yyyy-MM-dd'T'HH:mm"
+
+            let sunriseDate = decoded.daily.sunrise?.first.flatMap { sunFmt.date(from: $0) }
+            let sunsetDate = decoded.daily.sunset?.first.flatMap { sunFmt.date(from: $0) }
+
             var dailyList: [DayForecast] = []
             for i in 0..<decoded.daily.time.count {
                 let label: String
@@ -255,10 +300,24 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
                 )
             }
 
+            let fallbackCloud: Int = {
+                switch currentCondition {
+                case .clear: return 5
+                case .partlyCloudy: return 38
+                case .cloudy, .fog: return 82
+                case .drizzle, .rain, .snow, .storm: return 95
+                }
+            }()
+
             self.weather = WeatherData(
                 currentTemp: Int(decoded.current.temperature_2m.rounded()),
                 condition: currentCondition,
                 isDay: isDay,
+                cloudCover: decoded.current.cloud_cover ?? fallbackCloud,
+                windSpeed: decoded.current.wind_speed_10m ?? 8.0,
+                windDirection: decoded.current.wind_direction_10m ?? 180.0,
+                sunrise: sunriseDate,
+                sunset: sunsetDate,
                 todayHigh: dailyList.first?.highTemp ?? 0,
                 todayLow: dailyList.first?.lowTemp ?? 0,
                 hourly: hourlyList,
@@ -281,6 +340,9 @@ private struct OpenMeteoResponse: Decodable {
         let temperature_2m: Double
         let weather_code: Int
         let is_day: Int
+        let cloud_cover: Int?
+        let wind_speed_10m: Double?
+        let wind_direction_10m: Double?
     }
 
     struct HourlyBlock: Decodable {
@@ -297,5 +359,7 @@ private struct OpenMeteoResponse: Decodable {
         let temperature_2m_max: [Double]
         let temperature_2m_min: [Double]
         let precipitation_probability_max: [Int]
+        let sunrise: [String]?
+        let sunset: [String]?
     }
 }
