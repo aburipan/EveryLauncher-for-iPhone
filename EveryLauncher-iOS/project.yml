@@ -16,9 +16,9 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: Every Launcher
-        CFBundleShortVersionString: "1.1.0"
-        CFBundleVersion: "1"
+        CFBundleDisplayName: EveryLauncher
+        CFBundleShortVersionString: "1.2.0"
+        CFBundleVersion: "2"
         UILaunchScreen: {}
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: false
