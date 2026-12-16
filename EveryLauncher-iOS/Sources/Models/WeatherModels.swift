@@ -30,14 +30,14 @@ enum WeatherCondition: String {
 
     var label: String {
         switch self {
-        case .clear: return "Sunny"
-        case .partlyCloudy: return "Partly cloudy"
-        case .cloudy: return "Cloudy"
-        case .fog: return "Fog"
-        case .drizzle: return "Drizzle"
-        case .rain: return "Rain"
-        case .snow: return "Snow"
-        case .storm: return "Thunderstorm"
+        case .clear: return "晴れ"
+        case .partlyCloudy: return "晴れ時々曇り"
+        case .cloudy: return "曇り"
+        case .fog: return "霧"
+        case .drizzle: return "霧雨"
+        case .rain: return "雨"
+        case .snow: return "雪"
+        case .storm: return "雷雨"
         }
     }
 
@@ -104,7 +104,7 @@ struct WeatherData {
 @MainActor
 final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var weather: WeatherData?
-    @Published var statusMessage: String = "Loading weather..."
+    @Published var statusMessage: String = "天気を取得中..."
     @Published var isRefreshing: Bool = false
     @Published var lastUpdatedDate: Date?
 
@@ -112,7 +112,7 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
     private var hasFetched = false
     private var lastCoordinate: CLLocationCoordinate2D?
     private var autoRefreshTask: Task<Void, Never>?
-    private static let quarterHourSeconds: TimeInterval = 15 * 60 // 毎時 00, 15, 30, 45 分
+    private static let quarterHourSeconds: TimeInterval = 15 * 60
 
     override init() {
         super.init()
@@ -265,8 +265,11 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
             }
 
             let inputFmt = DateFormatter()
+            inputFmt.locale = Locale(identifier: "en_US_POSIX")
             inputFmt.dateFormat = "yyyy-MM-dd"
+
             let outFmt = DateFormatter()
+            outFmt.locale = Locale(identifier: "ja_JP")
             outFmt.dateFormat = "M/d(E)"
 
             let sunFmt = DateFormatter()
@@ -280,9 +283,9 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
             for i in 0..<decoded.daily.time.count {
                 let label: String
                 if i == 0 {
-                    label = "Today"
+                    label = "今日"
                 } else if i == 1 {
-                    label = "Tomorrow"
+                    label = "明日"
                 } else if let date = inputFmt.date(from: decoded.daily.time[i]) {
                     label = outFmt.string(from: date)
                 } else {
@@ -325,7 +328,7 @@ final class WeatherViewModel: NSObject, ObservableObject, CLLocationManagerDeleg
             )
             self.lastUpdatedDate = Date()
         } catch {
-            self.statusMessage = "Unable to get weather"
+            self.statusMessage = "天気を取得できませんでした"
         }
     }
 }
