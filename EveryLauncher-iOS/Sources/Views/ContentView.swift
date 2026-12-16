@@ -60,13 +60,16 @@ struct HorizontallyScrollableText: View {
 struct LauncherPillStyle: ButtonStyle {
     enum Mode { case standard, primary, compact, destructive }
     var mode: Mode = .standard
+    var hPad: CGFloat? = nil
+    var vPad: CGFloat? = nil
+    var fontSize: CGFloat? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         let isPrimary = mode == .primary
         let isDestructive = mode == .destructive
-        let hPad: CGFloat = mode == .primary ? 24 : (mode == .compact || isDestructive ? 14 : 20)
-        let vPad: CGFloat = mode == .primary ? 10 : (mode == .compact || isDestructive ? 7 : 10)
-        let fontSize: CGFloat = mode == .primary ? 15 : (mode == .compact || isDestructive ? 13 : 14)
+        let resolvedHPad: CGFloat = hPad ?? (mode == .primary ? 24 : (mode == .compact || isDestructive ? 14 : 20))
+        let resolvedVPad: CGFloat = vPad ?? (mode == .primary ? 10 : (mode == .compact || isDestructive ? 7 : 10))
+        let resolvedFontSize: CGFloat = fontSize ?? (mode == .primary ? 15 : (mode == .compact || isDestructive ? 13 : 14))
 
         let fgColor: Color = isPrimary
             ? Color(red: 24/255, green: 48/255, blue: 16/255)
@@ -77,10 +80,10 @@ struct LauncherPillStyle: ButtonStyle {
             : (isDestructive ? Color.red.opacity(0.42) : Color.white.opacity(0.18))
 
         configuration.label
-            .font(.system(size: fontSize, weight: .semibold))
+            .font(.system(size: resolvedFontSize, weight: .semibold))
             .foregroundColor(fgColor)
-            .padding(.horizontal, hPad)
-            .padding(.vertical, vPad)
+            .padding(.horizontal, resolvedHPad)
+            .padding(.vertical, resolvedVPad)
             .background(
                 Capsule()
                     .fill(bgColor)
@@ -495,7 +498,9 @@ struct ContentView: View {
         ZStack {
             WeatherBackgroundView(
                 condition: weatherVM.weather?.condition ?? .clear,
-                hour: currentHour
+                hour: currentHour,
+                weather: weatherVM.weather,
+                now: now
             )
 
             VStack(spacing: 8) {
@@ -526,7 +531,7 @@ struct ContentView: View {
                         calendarVM: calendarVM,
                         timerModel: timerModel,
                         onOpenMemoEditor: {
-                            withAnimation(.spring(response: 0.36, dampingFraction: 0.82)) {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.96)) {
                                 activeOverlay = .memoEditor
                             }
                         }
@@ -575,10 +580,7 @@ struct ContentView: View {
                 )
                 .transition(
                     overlay == .memoEditor
-                    ? .asymmetric(
-                        insertion: .opacity.combined(with: .scale(scale: 0.88, anchor: .center)),
-                        removal: .opacity.combined(with: .scale(scale: 0.92, anchor: .center))
-                    )
+                    ? .opacity.combined(with: .scale(scale: 0.95, anchor: .center))
                     : .opacity
                 )
                 .zIndex(10)
@@ -600,6 +602,7 @@ struct ContentView: View {
                 now = Date()
                 timerModel.recalculate()
                 timerModel.syncLiveActivity()
+                weatherVM.refreshIfNeeded()
             }
         }
         .onAppear {
@@ -662,10 +665,24 @@ struct OverlayContainerView: View {
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
             }
             .overlay(alignment: .topTrailing) {
-                Button(AppStrings.close) {
+                Button {
                     onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 38, height: 38)
+                        .background(
+                            Circle()
+                                .fill(Color.white.opacity(0.18))
+                        )
+                        .overlay(
+                            Circle()
+                                .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                        )
                 }
-                .buttonStyle(LauncherPillStyle(mode: .standard))
+                .buttonStyle(MemoCompactPillButtonStyle())
+                .accessibilityLabel(AppStrings.close)
                 .padding(.top, max(geo.safeAreaInsets.top + 8, 16))
                 .padding(.trailing, max(geo.safeAreaInsets.trailing + 16, 24))
             }
@@ -718,58 +735,124 @@ struct Expanded7DayForecastContent: View {
     let isLandscape: Bool
 
     var body: some View {
-        VStack(spacing: isLandscape ? 12 : 18) {
+        VStack(spacing: isLandscape ? 12 : 16) {
             Text(AppStrings.forecast7Days)
                 .font(.title3.weight(.semibold))
                 .foregroundColor(.white)
+                .frame(minHeight: isLandscape ? 28 : 38)
 
             if let w = weatherVM.weather, !w.daily.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 14) {
-                        ForEach(Array(w.daily.enumerated()), id: \.element.id) { index, day in
-                            VStack(spacing: isLandscape ? 6 : 8) {
-                                Text(day.dateLabel)
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundColor(.white)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.8)
+                if isLandscape {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 14) {
+                            ForEach(Array(w.daily.enumerated()), id: \.element.id) { index, day in
+                                VStack(spacing: 6) {
+                                    Text(day.dateLabel)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
 
-                                Text(day.condition.emoji(isDay: true))
-                                    .font(.system(size: 32))
+                                    Text(day.condition.emoji(isDay: true))
+                                        .font(.system(size: 32))
 
-                                Text(day.condition.label)
-                                    .font(.caption)
-                                    .foregroundColor(.white.opacity(0.85))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
+                                    Text(day.condition.label)
+                                        .font(.caption)
+                                        .foregroundColor(.white.opacity(0.85))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.75)
 
-                                Text("\(day.highTemp)°C")
-                                    .font(.title3.weight(.medium))
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .foregroundColor(.white)
+                                    Text("\(day.highTemp)°C")
+                                        .font(.title3.weight(.medium))
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .foregroundColor(.white)
 
-                                Text("\(day.lowTemp)°C")
-                                    .font(.subheadline.weight(.light))
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .foregroundColor(.white.opacity(0.75))
+                                    Text("\(day.lowTemp)°C")
+                                        .font(.subheadline.weight(.light))
+                                        .monospacedDigit()
+                                        .lineLimit(1)
+                                        .foregroundColor(.white.opacity(0.75))
 
-                                Text("💧\(day.precipitationProbability)%")
-                                    .font(.caption)
-                                    .lineLimit(1)
-                                    .foregroundColor(.white.opacity(0.85))
+                                    Text("💧\(day.precipitationProbability)%")
+                                        .font(.caption)
+                                        .lineLimit(1)
+                                        .foregroundColor(.white.opacity(0.85))
+                                }
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 12)
+                                .frame(width: 116)
+                                .glassCard(
+                                    cornerRadius: 20,
+                                    highlight: index == 0 ? Color.white.opacity(0.26) : .clear
+                                )
                             }
-                            .padding(.vertical, isLandscape ? 12 : 16)
-                            .padding(.horizontal, 12)
-                            .frame(width: 116)
-                            .glassCard(
-                                cornerRadius: 20,
-                                highlight: index == 0 ? Color.white.opacity(0.26) : .clear
-                            )
                         }
+                        .padding(.horizontal, 4)
                     }
-                    .padding(.horizontal, 4)
+                } else {
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 10) {
+                            ForEach(Array(w.daily.enumerated()), id: \.element.id) { index, day in
+                                HStack(spacing: 10) {
+                                    Text(day.dateLabel)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.8)
+                                        .frame(width: 78, alignment: .leading)
+
+                                    Text(day.condition.emoji(isDay: true))
+                                        .font(.system(size: 26))
+                                        .fixedSize(horizontal: true, vertical: false)
+
+                                    Text(day.condition.label)
+                                        .font(.system(size: 14, weight: .regular))
+                                        .foregroundColor(.white.opacity(0.9))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.72)
+                                        .allowsTightening(true)
+                                        .layoutPriority(1)
+
+                                    Spacer(minLength: 4)
+
+                                    Text("💧\(day.precipitationProbability)%")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .monospacedDigit()
+                                        .foregroundColor(.white.opacity(0.82))
+                                        .lineLimit(1)
+                                        .fixedSize(horizontal: true, vertical: false)
+
+                                    HStack(spacing: 4) {
+                                        Text("\(day.highTemp)°")
+                                            .font(.system(size: 17, weight: .semibold))
+                                            .monospacedDigit()
+                                            .foregroundColor(.white)
+
+                                        Text("/")
+                                            .font(.system(size: 14, weight: .light))
+                                            .foregroundColor(.white.opacity(0.5))
+
+                                        Text("\(day.lowTemp)°")
+                                            .font(.system(size: 15, weight: .regular))
+                                            .monospacedDigit()
+                                            .foregroundColor(.white.opacity(0.75))
+                                    }
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
+                                    .frame(minWidth: 68, alignment: .trailing)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 13)
+                                .glassCard(
+                                    cornerRadius: 18,
+                                    highlight: index == 0 ? Color.white.opacity(0.24) : .clear
+                                )
+                            }
+                        }
+                        .frame(maxWidth: 520)
+                        .padding(.bottom, 12)
+                    }
                 }
             } else {
                 Text(weatherVM.statusMessage)
@@ -885,7 +968,6 @@ struct ExpandedMemoEditorContent: View {
     let onClose: () -> Void
 
     @State private var memoDraft: String = ""
-    @State private var animateIn: Bool = false
     @FocusState private var isMemoFocused: Bool
 
     private func dismissKeyboard() {
@@ -917,7 +999,7 @@ struct ExpandedMemoEditorContent: View {
                         }
 
                     VStack(spacing: 0) {
-                        Spacer(minLength: isLandscape ? 28 : 44)
+                        Spacer(minLength: isLandscape ? 16 : 24)
 
                         VStack(alignment: .leading, spacing: 14) {
                             HStack(spacing: 8) {
@@ -987,7 +1069,7 @@ struct ExpandedMemoEditorContent: View {
 
                                 HStack(spacing: 10) {
                                     Button {
-                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                             timerModel.decreaseMemoFontSize()
                                         }
                                     } label: {
@@ -1005,7 +1087,7 @@ struct ExpandedMemoEditorContent: View {
                                     HStack(spacing: 6) {
                                         ForEach(0..<totalSteps, id: \.self) { idx in
                                             Button {
-                                                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                                withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                                     timerModel.setMemoFontSizeIndex(idx)
                                                 }
                                             } label: {
@@ -1021,7 +1103,7 @@ struct ExpandedMemoEditorContent: View {
                                     }
 
                                     Button {
-                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
+                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
                                             timerModel.increaseMemoFontSize()
                                         }
                                     } label: {
@@ -1048,12 +1130,9 @@ struct ExpandedMemoEditorContent: View {
                                 Button(hasActiveMemo ? "更新" : "表示") {
                                     dismissKeyboard()
                                     timerModel.setLiveActivityMemo(memoDraft)
-                                    withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
-                                        animateIn = false
-                                    }
                                     onClose()
                                 }
-                                .buttonStyle(LauncherPillStyle(mode: .primary))
+                                .buttonStyle(LauncherPillStyle(mode: .primary, hPad: 19, vPad: 8.5, fontSize: 14))
                                 .disabled(memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                                 .opacity(memoDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.5 : 1.0)
 
@@ -1062,12 +1141,9 @@ struct ExpandedMemoEditorContent: View {
                                         dismissKeyboard()
                                         memoDraft = ""
                                         timerModel.clearLiveActivityMemo()
-                                        withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
-                                            animateIn = false
-                                        }
                                         onClose()
                                     }
-                                    .buttonStyle(LauncherPillStyle(mode: .destructive))
+                                    .buttonStyle(LauncherPillStyle(mode: .destructive, hPad: 19, vPad: 8.5, fontSize: 14))
                                 }
 
                                 Spacer()
@@ -1085,11 +1161,8 @@ struct ExpandedMemoEditorContent: View {
                             highlight: hasActiveMemo ? Color.white.opacity(0.20) : .clear
                         )
                         .shadow(color: .black.opacity(0.35), radius: 24, x: 0, y: 12)
-                        .scaleEffect(animateIn ? 1.0 : 0.90)
-                        .offset(y: animateIn ? 0 : 20)
-                        .opacity(animateIn ? 1.0 : 0.0)
 
-                        Spacer(minLength: 20)
+                        Spacer(minLength: isLandscape ? 16 : 24)
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: geo.size.height)
@@ -1106,9 +1179,6 @@ struct ExpandedMemoEditorContent: View {
         }
         .onAppear {
             memoDraft = timerModel.liveActivityMemo
-            withAnimation(.spring(response: 0.38, dampingFraction: 0.80)) {
-                animateIn = true
-            }
         }
         .onDisappear {
             timerModel.isMemoKeyboardFocused = false
@@ -1128,8 +1198,17 @@ struct HomePageView: View {
     let onOpenApps: () -> Void
 
     private var greeting: String {
-        let h = Calendar.current.component(.hour, from: now)
-        return AppStrings.greeting(hour: h)
+        let cal = Calendar.current
+        let h = cal.component(.hour, from: now)
+        let m = cal.component(.minute, from: now)
+        let totalMinutes = h * 60 + m
+        if totalMinutes >= 300 && totalMinutes < 600 {        // 5:00 〜 9:59
+            return "おはようございます"
+        } else if totalMinutes >= 600 && totalMinutes < 990 {  // 10:00 〜 16:29 (午後4:29)
+            return "こんにちは"
+        } else {                                               // 16:30 (午後4:30) 〜 4:59
+            return "こんばんは"
+        }
     }
 
     private var timeString: String {
@@ -1640,6 +1719,49 @@ struct TimerDurationPickerSheet: View {
 struct ForecastHourlyPageView: View {
     @ObservedObject var weatherVM: WeatherViewModel
 
+    private var refreshButton: some View {
+        Button {
+            weatherVM.refresh()
+        } label: {
+            HStack(spacing: 5) {
+                if let timeText = weatherVM.lastUpdatedText {
+                    Text(timeText)
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundColor(.white.opacity(0.75))
+                }
+
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.white)
+                    .rotationEffect(.degrees(weatherVM.isRefreshing ? 360 : 0))
+                    .animation(
+                        weatherVM.isRefreshing
+                        ? .linear(duration: 0.85).repeatForever(autoreverses: false)
+                        : .default,
+                        value: weatherVM.isRefreshing
+                    )
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .opacity(0.45)
+            )
+            .background(
+                Capsule()
+                    .fill(Color.white.opacity(0.16))
+            )
+            .overlay(
+                Capsule()
+                    .stroke(Color.white.opacity(0.24), lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(weatherVM.isRefreshing)
+    }
+
     var body: some View {
         GeometryReader { geo in
             let isLandscape = geo.size.width > geo.size.height
@@ -1652,9 +1774,16 @@ struct ForecastHourlyPageView: View {
                     VStack(spacing: 12) {
                         Spacer(minLength: 0)
 
-                        Text(AppStrings.weatherNext24Hours)
-                            .font(.title3.weight(.semibold))
-                            .foregroundColor(.white)
+                        HStack {
+                            Spacer()
+                            Text(AppStrings.weatherNext24Hours)
+                                .font(.title3.weight(.semibold))
+                                .foregroundColor(.white)
+                            Spacer()
+                        }
+                        .overlay(alignment: .trailing) {
+                            refreshButton
+                        }
 
                         if let w = weatherVM.weather, !w.hourly.isEmpty {
                             ScrollView(.horizontal, showsIndicators: false) {
@@ -1710,10 +1839,16 @@ struct ForecastHourlyPageView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
-                        Text(AppStrings.weatherNext24Hours)
-                            .font(.title3.weight(.semibold))
-                            .foregroundColor(.white)
-                            .padding(.top, 10)
+                        HStack(alignment: .center, spacing: 12) {
+                            Text(AppStrings.weatherNext24Hours)
+                                .font(.title3.weight(.semibold))
+                                .foregroundColor(.white)
+
+                            Spacer()
+
+                            refreshButton
+                        }
+                        .padding(.top, 10)
 
                         if let w = weatherVM.weather, !w.hourly.isEmpty {
                             ScrollView(.vertical, showsIndicators: false) {
@@ -1780,6 +1915,9 @@ struct ForecastHourlyPageView: View {
             }
             .padding(.horizontal, isLandscape ? 24 : 20)
             .frame(width: geo.size.width, height: geo.size.height)
+            .onAppear {
+                weatherVM.refreshIfNeeded()
+            }
         }
     }
 }
@@ -1843,7 +1981,19 @@ struct AppLauncherSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(AppStrings.close) { dismiss() }
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(width: 30, height: 30)
+                            .background(
+                                Circle()
+                                    .fill(Color.white.opacity(0.14))
+                            )
+                    }
+                    .accessibilityLabel(AppStrings.close)
                 }
             }
         }
