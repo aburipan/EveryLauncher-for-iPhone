@@ -60,7 +60,7 @@ jobs:
               info:
                 path: Info.plist
                 properties:
-                  CFBundleDisplayName: Every Launcher
+                  CFBundleDisplayName: EveryLauncher
                   CFBundleShortVersionString: "1.2.0"
                   CFBundleVersion: "2"
                   UILaunchScreen: {}
