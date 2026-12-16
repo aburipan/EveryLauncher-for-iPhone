@@ -282,7 +282,9 @@ final class TimerControllerModel: ObservableObject {
 
     func setMemoFontSizeIndex(_ index: Int) {
         let clamped = min(max(0, index), Self.memoFontSizes.count - 1)
-        memoFontSizeIndex = clamped
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.78)) {
+            memoFontSizeIndex = clamped
+        }
         UserDefaults.standard.set(clamped, forKey: memoFontIndexKey)
         if !liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             syncLiveActivity()
@@ -884,6 +886,7 @@ struct ExpandedMemoEditorContent: View {
     var body: some View {
         let hasActiveMemo = !timerModel.liveActivityMemo.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let totalSteps = TimerControllerModel.memoFontSizes.count
+        let fontSpring = Animation.spring(response: 0.28, dampingFraction: 0.78)
 
         GeometryReader { innerGeo in
             ScrollView(showsIndicators: false) {
@@ -929,6 +932,7 @@ struct ExpandedMemoEditorContent: View {
                         )
                         .lineLimit(2...5)
                         .font(.system(size: timerModel.currentMemoFontSize))
+                        .animation(fontSpring, value: timerModel.currentMemoFontSize)
                         .foregroundColor(.white)
                         .focused($isMemoFocused)
                         .frame(minHeight: 72, alignment: .topLeading)
@@ -941,6 +945,7 @@ struct ExpandedMemoEditorContent: View {
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .stroke(Color.white.opacity(0.24), lineWidth: 1)
                         )
+                        .animation(fontSpring, value: timerModel.currentMemoFontSize)
 
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
@@ -959,6 +964,8 @@ struct ExpandedMemoEditorContent: View {
                                     .font(.caption.weight(.semibold))
                                     .monospacedDigit()
                                     .foregroundColor(.white.opacity(0.95))
+                                    .contentTransition(.numericText())
+                                    .animation(fontSpring, value: timerModel.memoFontSizeIndex)
                             }
 
                             HStack(spacing: 10) {
@@ -972,9 +979,10 @@ struct ExpandedMemoEditorContent: View {
                                         .background(Capsule().fill(Color.white.opacity(0.18)))
                                         .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(MemoCompactPillButtonStyle())
                                 .disabled(!timerModel.canDecreaseMemoFontSize)
                                 .opacity(timerModel.canDecreaseMemoFontSize ? 1.0 : 0.38)
+                                .animation(.easeOut(duration: 0.2), value: timerModel.memoFontSizeIndex)
 
                                 HStack(spacing: 6) {
                                     ForEach(0..<totalSteps, id: \.self) { idx in
@@ -991,6 +999,7 @@ struct ExpandedMemoEditorContent: View {
                                         .buttonStyle(.plain)
                                     }
                                 }
+                                .animation(fontSpring, value: timerModel.memoFontSizeIndex)
 
                                 Button {
                                     timerModel.increaseMemoFontSize()
@@ -1002,9 +1011,10 @@ struct ExpandedMemoEditorContent: View {
                                         .background(Capsule().fill(Color.white.opacity(0.18)))
                                         .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(MemoCompactPillButtonStyle())
                                 .disabled(!timerModel.canIncreaseMemoFontSize)
                                 .opacity(timerModel.canIncreaseMemoFontSize ? 1.0 : 0.38)
+                                .animation(.easeOut(duration: 0.2), value: timerModel.memoFontSizeIndex)
                             }
                         }
                         .padding(.horizontal, 14)
@@ -1052,6 +1062,7 @@ struct ExpandedMemoEditorContent: View {
                         highlight: hasActiveMemo ? Color.white.opacity(0.16) : .clear
                     )
                     .shadow(color: .black.opacity(0.35), radius: 24, x: 0, y: 12)
+                    .animation(fontSpring, value: timerModel.currentMemoFontSize)
                 }
                 .frame(maxWidth: .infinity, minHeight: innerGeo.size.height)
             }
