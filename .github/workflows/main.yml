@@ -27,12 +27,37 @@ jobs:
 
           python3 - << 'PYEOF'
           import os
+          import re
           import subprocess
 
           def write_file(path, content):
               os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
               with open(path, "w", encoding="utf-8") as f:
                   f.write(content)
+
+          # 0. 既存Swiftファイル内の重複貼り付け（}import SwiftUI 等）を自動修復
+          swift_files = []
+          for root, _, files in os.walk("Sources"):
+              for fn in files:
+                  if fn.endswith(".swift"):
+                      swift_files.append(os.path.join(root, fn))
+
+          for path in sorted(swift_files):
+              with open(path, "r", encoding="utf-8") as f:
+                  text = f.read()
+              m = re.search(r"\}(import\s+\w+)", text)
+              if m:
+                  print(f"[AUTO-FIX] Detected '}}{m.group(1)}' in {path}")
+                  before = text[:m.start() + 1] + "\n"
+                  after = text[m.start() + 1:]
+                  if os.path.basename(path) == "EveryLauncherApp.swift" and "struct ContentView" in after:
+                      fixed = before
+                  elif "struct EveryLauncherApp" in after and any(os.path.basename(p) == "EveryLauncherApp.swift" for p in swift_files):
+                      fixed = before
+                  else:
+                      fixed = after
+                  with open(path, "w", encoding="utf-8") as f:
+                      f.write(fixed)
 
           # 1. project.yml
           write_file("project.yml", r'''name: EveryLauncher
